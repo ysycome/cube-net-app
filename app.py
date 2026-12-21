@@ -164,10 +164,6 @@ def rotate_point_about_line(point, line_point, axis, angle):
 # =====================================================
 
 def get_bridges(cells):
-    """
-    한 변을 제거했을 때 도형이 두 부분으로 나뉘는 변을 찾는다.
-    """
-
     cells = set(cells)
     discovery = {}
     low = {}
@@ -210,7 +206,7 @@ def get_bridges(cells):
 
 
 # =====================================================
-# 5. 실제 종이 접기 방식의 변환 계산
+# 5. 실제 종이 접기 방식
 # =====================================================
 
 def get_transforms(cells, progress=1.0):
@@ -482,13 +478,17 @@ def draw_net(cells, height=250):
 
 
 # =====================================================
-# 9. 전개도 반시계 방향 90도 회전
+# 9. 전개도 시계 방향 180도 회전
 # =====================================================
 
-def rotate_net_ccw(cells):
+def rotate_net_180(cells):
+    """
+    전개도를 시계 방향 180도 회전한다.
+    180도 회전은 좌표의 x, y 부호를 모두 바꾸는 것과 같다.
+    """
 
     rotated = [
-        (-y, x)
+        (-x, -y)
         for x, y in cells
     ]
 
@@ -776,27 +776,53 @@ with tab2:
             f"현재 선택한 칸: {len(st.session_state.make_cells)} / 6"
         )
 
-        # 정사각형 모눈을 서로 붙여 배치
+        # 모눈의 행과 열 사이 간격 및 내부 여백 제거
         st.markdown("""
         <style>
-        .st-key-square_grid [data-testid="stHorizontalBlock"] {
+        .st-key-square_grid {
+            width: fit-content !important;
+            max-width: 100% !important;
+        }
+
+        .st-key-square_grid [data-testid="stVerticalBlock"] {
             gap: 0px !important;
-            column-gap: 0px !important;
             row-gap: 0px !important;
         }
 
+        .st-key-square_grid [data-testid="stHorizontalBlock"] {
+            display: flex !important;
+            flex-wrap: nowrap !important;
+            gap: 0px !important;
+            column-gap: 0px !important;
+            margin: 0px !important;
+            padding: 0px !important;
+        }
+
         .st-key-square_grid [data-testid="column"] {
+            flex: 0 0 48px !important;
+            width: 48px !important;
+            min-width: 48px !important;
+            max-width: 48px !important;
             padding: 0px !important;
             margin: 0px !important;
-            min-width: 0px !important;
+            gap: 0px !important;
+        }
+
+        .st-key-square_grid [data-testid="stElementContainer"] {
+            margin: 0px !important;
+            padding: 0px !important;
+            width: 48px !important;
         }
 
         .st-key-square_grid div[data-testid="stButton"] {
+            width: 48px !important;
             margin: 0px !important;
             padding: 0px !important;
         }
 
         .st-key-square_grid div[data-testid="stButton"] > button {
+            box-sizing: border-box !important;
+            display: block !important;
             width: 48px !important;
             min-width: 48px !important;
             max-width: 48px !important;
@@ -807,6 +833,7 @@ with tab2:
             margin: 0px !important;
             border-radius: 0px !important;
             font-size: 22px !important;
+            line-height: 1 !important;
         }
         </style>
         """, unsafe_allow_html=True)
@@ -815,25 +842,22 @@ with tab2:
 
             for y in range(5):
 
-                cols = st.columns(5, gap=None)
+                cols = st.columns(
+                    [1, 1, 1, 1, 1],
+                    gap=None
+                )
 
                 for x in range(5):
 
                     with cols[x]:
 
                         cell = (x, y)
-                        selected = (
-                            cell in st.session_state.make_cells
-                        )
+                        selected = cell in st.session_state.make_cells
 
                         if st.button(
                             " ",
                             key=f"grid_{x}_{y}",
-                            type=(
-                                "primary"
-                                if selected
-                                else "secondary"
-                            )
+                            type="primary" if selected else "secondary"
                         ):
 
                             if selected:
@@ -880,7 +904,7 @@ with tab2:
                     st.session_state.make_ready = True
                     st.rerun()
 
-        # 안내 문구를 정사각형 선택 영역 아래에 배치
+        # 안내 문구
         if len(st.session_state.make_cells) < 6:
 
             st.info("모눈에서 정사각형 6개를 선택해 주세요.")
@@ -904,7 +928,7 @@ with tab2:
             st.divider()
             st.markdown("**내가 만든 전개도**")
 
-            rotated_cells = rotate_net_ccw(
+            rotated_cells = rotate_net_180(
                 st.session_state.make_cells
             )
 
