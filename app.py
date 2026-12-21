@@ -481,9 +481,9 @@ def draw_net(cells, height=250):
 # 9. 전개도 좌우반전
 # =====================================================
 
-def mirror_net_horizontal(cells):
-    """전개도를 좌우반전하고 원점 기준으로 정규화한다."""
-    mirrored = [(-x, y) for x, y in cells]
+def mirror_net_horizontal_vertical(cells):
+    """전개도를 좌우·상하 모두 반전하고 원점 기준으로 정규화한다."""
+    mirrored = [(-x, -y) for x, y in cells]
     return normalize(mirrored)
 
 
@@ -781,18 +781,44 @@ with tab2:
             width: 240px !important;
             min-width: 240px !important;
             max-width: 240px !important;
+            height: fit-content !important;
+            min-height: 0 !important;
             margin: 0 !important;
+            margin-block: 0 !important;
             padding: 0 !important;
+            padding-block: 0 !important;
             --st-vertical-block-gap: 0px !important;
         }
 
         /* 격자 안의 모든 세로 블록에서 상하 간격 제거 */
         .st-key-square_grid [data-testid="stVerticalBlock"],
         .st-key-square_grid [data-testid="stVerticalBlockBorderWrapper"] {
+            display: flex !important;
+            flex-direction: column !important;
             gap: 0px !important;
             row-gap: 0px !important;
             margin: 0 !important;
             padding: 0 !important;
+        }
+
+        /* Streamlit 행 블록의 상하 여백과 높이를 버튼 크기에 맞춤 */
+        .st-key-square_grid [data-testid="stVerticalBlock"] > [data-testid="stHorizontalBlock"],
+        .st-key-square_grid [data-testid="stVerticalBlockBorderWrapper"] > [data-testid="stVerticalBlock"] > [data-testid="stHorizontalBlock"] {
+            flex: 0 0 48px !important;
+            height: 48px !important;
+            min-height: 48px !important;
+            max-height: 48px !important;
+            margin: 0 !important;
+            padding: 0 !important;
+        }
+
+        .st-key-square_grid [data-testid="stElementContainer"] {
+            height: 48px !important;
+            min-height: 48px !important;
+            max-height: 48px !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            line-height: 0 !important;
         }
 
         /* 5개 열을 정확히 붙여 배치 */
@@ -809,7 +835,9 @@ with tab2:
             column-gap: 0px !important;
             row-gap: 0px !important;
             margin: 0px !important;
+            margin-block: 0px !important;
             padding: 0px !important;
+            line-height: 0 !important;
         }
 
         /* 각 열의 기본 flex 여백과 내부 여백 제거 */
@@ -837,8 +865,16 @@ with tab2:
         }
 
         .st-key-square_grid [data-testid="stElementContainer"] {
-            margin-block: 0px !important;
-            padding-block: 0px !important;
+            display: flex !important;
+            align-items: flex-start !important;
+            height: 48px !important;
+            min-height: 48px !important;
+            max-height: 48px !important;
+            margin: 0 !important;
+            margin-block: 0 !important;
+            padding: 0 !important;
+            padding-block: 0 !important;
+            line-height: 0 !important;
         }
 
         /* 실제 정사각형 버튼 */
@@ -867,7 +903,7 @@ with tab2:
 
                 cols = st.columns(
                     [1, 1, 1, 1, 1],
-                    gap=None
+                    gap="small"
                 )
 
                 for x in range(5):
@@ -951,7 +987,7 @@ with tab2:
             st.divider()
             st.markdown("**내가 만든 전개도**")
 
-            mirrored_cells = mirror_net_horizontal(
+            mirrored_cells = mirror_net_horizontal_vertical(
                 st.session_state.make_cells
             )
 
