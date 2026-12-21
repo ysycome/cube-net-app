@@ -376,19 +376,29 @@ def is_cube_net(cells):
 
 
 # =====================================================
-# 7. 예시 전개도 6개 준비
+# 7. 예시 전개도 6개 & 11가지 정육면체 전개도 준비
 # =====================================================
 
 @st.cache_data
-def prepare_examples():
+def get_all_11_cube_nets():
+    all_shapes = generate_hexominoes()
+    valid_nets = [
+        canonical(shape)
+        for shape in all_shapes
+        if count_shared_edges(shape) == 5 and is_cube_net(shape)
+    ]
+    unique_nets = sorted(set(valid_nets))
+    return unique_nets[:11]
 
+
+@st.cache_data
+def prepare_examples():
     all_shapes = generate_hexominoes()
 
     valid = []
     invalid = []
 
     for shape in all_shapes:
-
         if count_shared_edges(shape) != 5:
             continue
 
@@ -417,7 +427,7 @@ def prepare_examples():
 # 8. 2D 전개도 그리기 (잘림 방지)
 # =====================================================
 
-def draw_net(cells, height=250):
+def draw_net(cells, height=250, line_width=2):
 
     fig = go.Figure()
 
@@ -439,7 +449,7 @@ def draw_net(cells, height=250):
             x1=x + 1,
             y1=y + 1,
             fillcolor=COLORS[i % len(COLORS)],
-            line=dict(color="#333333", width=2)
+            line=dict(color="#333333", width=line_width)
         )
 
     xs = [x for x, y in cells]
@@ -455,7 +465,7 @@ def draw_net(cells, height=250):
 
     fig.update_layout(
         height=height,
-        margin=dict(l=12, r=12, t=12, b=12),
+        margin=dict(l=6, r=6, t=6, b=6),
         xaxis=dict(
             visible=False,
             range=[cx - half, cx + half],
@@ -611,6 +621,7 @@ def draw_3d(cells, progress=0.0, height=560, uirevision="cube_3d_scene"):
         showlegend=False,
         uirevision=uirevision,
         scene=dict(
+            uirevision=uirevision,
             domain=dict(x=[0.0, 1.0], y=[0.0, 1.0]),
             xaxis=dict(visible=False, range=x_range),
             yaxis=dict(visible=False, range=y_range),
@@ -634,6 +645,15 @@ def draw_3d(cells, progress=0.0, height=560, uirevision="cube_3d_scene"):
 if "examples" not in st.session_state:
     st.session_state.examples = prepare_examples()
 
+if "all_11_nets" not in st.session_state:
+    st.session_state.all_11_nets = get_all_11_cube_nets()
+
+if "found_nets" not in st.session_state:
+    st.session_state.found_nets = set()
+
+if "make_status_msg" not in st.session_state:
+    st.session_state.make_status_msg = None
+
 if "selected_example" not in st.session_state:
     st.session_state.selected_example = None
 
@@ -649,14 +669,23 @@ if "make_ready" not in st.session_state:
 if "show_explore_result" not in st.session_state:
     st.session_state.show_explore_result = False
 
-if "show_make_result" not in st.session_state:
-    st.session_state.show_make_result = False
-
 st.markdown("""
 <style>
 .st-key-explore_3d_box [data-testid="stPlotlyChart"],
 .st-key-make_3d_box [data-testid="stPlotlyChart"] {
     margin-top: 0px !important;
+}
+.net-slot-empty {
+    height: 76px;
+    border: 1.5px dashed #cbd5e1;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 24px;
+    font-weight: 700;
+    color: #94a3b8;
+    background: #f8fafc;
 }
 </style>
 """, unsafe_allow_html=True)
@@ -830,9 +859,38 @@ with tab1:
 
 with tab2:
 
-    st.subheader(
-        "정사각형 6개를 선택하여 전개도를 만들어 봅시다."
-    )
+    top_left, top_right = st.columns([1.05, 1.35], gap="large", vertical_alignment="top")
+
+    with top_left:
+        st.subheader("정사각형 6개로 정육면체의 전개도를 만들어 볼까요?")
+        if st.session_state.make_status_msg:
+            kind, msg = st.session_state.make_status_msg
+            if kind == "success":
+                st.success(msg)
+            elif kind == "info":
+                st.info(msg)
+            else:
+                st.warning(msg)
+
+    with top_right:
+        found_count = len(st.session_state.found_nets)
+        st.markdown(f"**찾은 전개도 ({found_count} / 11)**")
+        all_11 = st.session_state.all_11_nets
+        slot_cols = st.columns(11, gap="small")
+        for idx, net_shape in enumerate(all_11):
+            with slot_cols[idx]:
+                if net_shape in st.session_state.found_nets:
+                    st.plotly_chart(
+                        draw_net(net_shape, height=76, line_width=1.2),
+                        use_container_width=True,
+                        config=PLOT_CONFIG,
+                        key=f"found_net_slot_{idx}"
+                    )
+                else:
+                    st.markdown(
+                        '<div class="net-slot-empty">?</div>',
+                        unsafe_allow_html=True
+                    )
 
     left, right = st.columns([1, 1.2], gap="large")
 
@@ -943,7 +1001,7 @@ with tab2:
                                 st.session_state.make_cells.add(cell)
 
                             st.session_state.make_ready = False
-                            st.session_state.show_make_result = False
+                            st.session_state.make_status_msg = None
                             st.rerun()
 
         st.divider()
@@ -958,7 +1016,7 @@ with tab2:
             ):
                 st.session_state.make_cells = set()
                 st.session_state.make_ready = False
-                st.session_state.show_make_result = False
+                st.session_state.make_status_msg = None
                 st.rerun()
 
         with col2:
@@ -970,16 +1028,45 @@ with tab2:
             ):
 
                 if len(st.session_state.make_cells) != 6:
-                    st.warning("정사각형을 6개 선택해 주세요.")
+                    st.session_state.make_status_msg = (
+                        "warning",
+                        "정사각형을 6개 선택해 주세요."
+                    )
 
                 elif not is_connected(st.session_state.make_cells):
-                    st.warning(
+                    st.session_state.make_status_msg = (
+                        "warning",
                         "정사각형 6개가 모두 변으로 연결되도록 만들어 주세요."
                     )
 
                 else:
                     st.session_state.make_ready = True
-                    st.session_state.show_make_result = False
+                    canon_shape = canonical(st.session_state.make_cells)
+
+                    if is_cube_net(st.session_state.make_cells):
+                        if canon_shape not in st.session_state.found_nets:
+                            st.session_state.found_nets.add(canon_shape)
+                            if len(st.session_state.found_nets) == 11:
+                                st.session_state.make_status_msg = (
+                                    "success",
+                                    "11가지 정육면체 전개도를 모두 찾았어요! 🎉"
+                                )
+                            else:
+                                st.session_state.make_status_msg = (
+                                    "success",
+                                    f"새 전개도를 찾았어요! ({len(st.session_state.found_nets)} / 11)"
+                                )
+                        else:
+                            st.session_state.make_status_msg = (
+                                "info",
+                                "이미 찾은 전개도 모양이에요. 다른 모양을 만들어 보세요."
+                            )
+                    else:
+                        st.session_state.make_status_msg = (
+                            "warning",
+                            "정육면체가 되지 않는 모양이에요. 3D 접기를 살펴보세요."
+                        )
+
                     st.rerun()
 
         if len(st.session_state.make_cells) < 6:
@@ -1036,22 +1123,3 @@ with tab2:
                     config=PLOT_CONFIG,
                     key="make_3d"
                 )
-
-            if st.button(
-                "결과 확인하기",
-                key="check_make_result",
-                type="primary"
-            ):
-                st.session_state.show_make_result = True
-
-            if st.session_state.show_make_result:
-
-                if is_cube_net(cells):
-                    st.success(
-                        "성공! 정육면체가 되는 전개도를 만들었어요! 🎉"
-                    )
-                else:
-                    st.warning(
-                        "정육면체가 되지 않아요. "
-                        "접히지 않고 펼쳐진 부분이나 겹치는 부분을 살펴보세요."
-                    )
