@@ -599,10 +599,10 @@ def draw_3d_with_slider(cells, height=700):
             "pad": {"t": 0, "b": 0},
             "ticklen": 0,
             "showticklabels": False,
-            "currentvalue": {"visible": False},
+            "currentvalue": {"prefix": ""},
             "steps": [
                 {
-                    "label": "",
+                    "label": " ",
                     "method": "animate",
                     "args": [
                         [str(p)],
@@ -794,10 +794,6 @@ with tab2:
 
     left, right = st.columns([1, 1.2], gap="large")
 
-    # -------------------------------------------------
-    # 왼쪽 : 정사각형 선택
-    # -------------------------------------------------
-
     with left:
 
         st.subheader("① 정사각형 선택하기")
@@ -960,10 +956,6 @@ with tab2:
                 "선택한 정사각형이 모두 연결되어 있어요. "
                 "'접어보기'를 눌러 확인해 보세요."
             )
-
-    # -------------------------------------------------
-    # 오른쪽 : 접어보기
-    # -------------------------------------------------
 
     with right:
 
