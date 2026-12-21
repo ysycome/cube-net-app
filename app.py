@@ -889,8 +889,6 @@ with tab2:
                             cell in st.session_state.make_cells
                         )
 
-                        label = "■" if selected else "□"
-
                         if st.button(
                             label,
                             key=f"grid_{x}_{y}",
