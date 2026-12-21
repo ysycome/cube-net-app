@@ -478,21 +478,13 @@ def draw_net(cells, height=250):
 
 
 # =====================================================
-# 9. 전개도 시계 방향 180도 회전
+# 9. 전개도 좌우반전
 # =====================================================
 
-def rotate_net_180(cells):
-    """
-    전개도를 시계 방향 180도 회전한다.
-    180도 회전은 좌표의 x, y 부호를 모두 바꾸는 것과 같다.
-    """
-
-    rotated = [
-        (-x, -y)
-        for x, y in cells
-    ]
-
-    return normalize(rotated)
+def mirror_net_horizontal(cells):
+    """전개도를 좌우반전하고 원점 기준으로 정규화한다."""
+    mirrored = [(-x, y) for x, y in cells]
+    return normalize(mirrored)
 
 
 # =====================================================
@@ -531,6 +523,11 @@ def draw_3d(cells, progress=0.0, height=560):
             center + R @ np.array(v)
             for v in local_vertices
         ])
+
+        # 접어보기 3D 결과를 좌우반전한다.
+        # 반사 후 면의 앞면 방향이 유지되도록 꼭짓점 순서도 조정한다.
+        vertices[:, 0] *= -1
+        vertices = vertices[[0, 3, 2, 1]]
 
         fig.add_trace(go.Mesh3d(
             x=vertices[:, 0],
@@ -776,51 +773,77 @@ with tab2:
             f"현재 선택한 칸: {len(st.session_state.make_cells)} / 6"
         )
 
-        # 모눈의 행과 열 사이 간격 및 내부 여백 제거
+        # 모눈의 셀 크기와 행·열 간격을 강제로 고정
         st.markdown("""
         <style>
+        /* 격자 컨테이너: 5칸 × 48px */
         .st-key-square_grid {
-            width: fit-content !important;
-            max-width: 100% !important;
+            width: 240px !important;
+            min-width: 240px !important;
+            max-width: 240px !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            --st-vertical-block-gap: 0px !important;
         }
 
-        .st-key-square_grid [data-testid="stVerticalBlock"] {
+        /* 격자 안의 모든 세로 블록에서 상하 간격 제거 */
+        .st-key-square_grid [data-testid="stVerticalBlock"],
+        .st-key-square_grid [data-testid="stVerticalBlockBorderWrapper"] {
             gap: 0px !important;
             row-gap: 0px !important;
+            margin: 0 !important;
+            padding: 0 !important;
         }
 
+        /* 5개 열을 정확히 붙여 배치 */
         .st-key-square_grid [data-testid="stHorizontalBlock"] {
             display: flex !important;
+            flex-direction: row !important;
             flex-wrap: nowrap !important;
+            justify-content: flex-start !important;
+            align-items: flex-start !important;
+            width: 240px !important;
+            min-width: 240px !important;
+            max-width: 240px !important;
             gap: 0px !important;
             column-gap: 0px !important;
+            row-gap: 0px !important;
             margin: 0px !important;
             padding: 0px !important;
         }
 
+        /* 각 열의 기본 flex 여백과 내부 여백 제거 */
         .st-key-square_grid [data-testid="column"] {
+            box-sizing: border-box !important;
             flex: 0 0 48px !important;
             width: 48px !important;
             min-width: 48px !important;
             max-width: 48px !important;
-            padding: 0px !important;
             margin: 0px !important;
+            padding: 0px !important;
             gap: 0px !important;
         }
 
+        /* 버튼을 감싸는 Streamlit 요소의 상하 여백 제거 */
+        .st-key-square_grid [data-testid="stElementContainer"],
+        .st-key-square_grid [data-testid="stButton"],
+        .st-key-square_grid .stButton {
+            box-sizing: border-box !important;
+            width: 48px !important;
+            min-width: 48px !important;
+            max-width: 48px !important;
+            margin: 0px !important;
+            padding: 0px !important;
+        }
+
         .st-key-square_grid [data-testid="stElementContainer"] {
-            margin: 0px !important;
-            padding: 0px !important;
-            width: 48px !important;
+            margin-block: 0px !important;
+            padding-block: 0px !important;
         }
 
-        .st-key-square_grid div[data-testid="stButton"] {
-            width: 48px !important;
-            margin: 0px !important;
-            padding: 0px !important;
-        }
-
-        .st-key-square_grid div[data-testid="stButton"] > button {
+        /* 실제 정사각형 버튼 */
+        .st-key-square_grid [data-testid="stButton"] > button,
+        .st-key-square_grid .stButton > button {
             box-sizing: border-box !important;
             display: block !important;
             width: 48px !important;
@@ -829,8 +852,8 @@ with tab2:
             height: 48px !important;
             min-height: 48px !important;
             max-height: 48px !important;
-            padding: 0px !important;
             margin: 0px !important;
+            padding: 0px !important;
             border-radius: 0px !important;
             font-size: 22px !important;
             line-height: 1 !important;
@@ -928,12 +951,12 @@ with tab2:
             st.divider()
             st.markdown("**내가 만든 전개도**")
 
-            rotated_cells = rotate_net_180(
+            mirrored_cells = mirror_net_horizontal(
                 st.session_state.make_cells
             )
 
             st.plotly_chart(
-                draw_net(rotated_cells, height=250),
+                draw_net(mirrored_cells, height=250),
                 use_container_width=True,
                 config=PLOT_CONFIG,
                 key="my_net_preview"
@@ -967,6 +990,7 @@ with tab2:
                 key="make_fold_slider"
             )
 
+            # draw_3d 내부에서 3D 도형을 좌우반전하여 표시합니다.
             st.plotly_chart(
                 draw_3d(cells, make_progress / 100, height=560),
                 use_container_width=True,
