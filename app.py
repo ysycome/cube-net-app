@@ -862,7 +862,7 @@ with tab2:
     top_left, top_right = st.columns([1.05, 1.35], gap="large", vertical_alignment="top")
 
     with top_left:
-        st.subheader("정사각형 6개로 정육면체의 전개도를 만들어 볼까요?")
+        st.subheader("정육면체의 전개도를 만들어 볼까요?")
         if st.session_state.make_status_msg:
             kind, msg = st.session_state.make_status_msg
             if kind == "success":
@@ -1048,8 +1048,7 @@ with tab2:
                             st.session_state.found_nets.add(canon_shape)
                             if len(st.session_state.found_nets) == 11:
                                 st.session_state.make_status_msg = (
-                                    "success",
-                                    "11가지 정육면체 전개도를 모두 찾았어요! 🎉"
+                                    "success"
                                 )
                             else:
                                 st.session_state.make_status_msg = (
