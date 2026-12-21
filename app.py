@@ -532,7 +532,6 @@ def build_fold_frames_data(cells_tuple, steps=21):
     mins = pts.min(axis=0)
     maxs = pts.max(axis=0)
     center = (mins + maxs) / 2
-    # 대각선 회전 시에도 절대 잘리지 않도록 3D 구 반경 기준으로 여유 확보
     radius = float(np.max(np.linalg.norm(pts - center, axis=1)))
     half = max(radius * 1.15, 1.5)
 
@@ -548,9 +547,11 @@ def render_smooth_3d_viewer(
     cells,
     viewer_id="viewer",
     height=560,
+    mode="explore",
     show_result_banner=False,
     answer=None,
-    prediction=None
+    prediction=None,
+    is_valid_net=None
 ):
     frames, bounds = build_fold_frames_data(tuple(sorted(cells)), steps=21)
     frames_json = json.dumps(frames)
@@ -561,25 +562,37 @@ def render_smooth_3d_viewer(
     result_border = "#90caf9"
     result_color = "#1e3a8a"
 
-    if show_result_banner and answer is not None:
-        net_text = (
-            "이 전개도는 정육면체가 되는 전개도입니다."
-            if answer
-            else "이 전개도는 정육면체가 되지 않는 전개도입니다."
-        )
-        if prediction is not None:
-            match_text = "예상과 같아요! " if prediction == answer else "예상과 달라요. "
-        else:
-            match_text = ""
-        result_text = f"{match_text}{net_text}"
-        if answer:
-            result_bg = "#ecfdf5"
-            result_border = "#6ee7b7"
-            result_color = "#065f46"
-        else:
-            result_bg = "#fffbeb"
-            result_border = "#fcd34d"
-            result_color = "#92400e"
+    if show_result_banner:
+        if mode == "make":
+            if is_valid_net:
+                result_text = "정육면체로 접을 수 있는 전개도입니다!"
+                result_bg = "#ecfdf5"
+                result_border = "#6ee7b7"
+                result_color = "#065f46"
+            else:
+                result_text = "이 전개도는 정육면체로 접을 수 없습니다."
+                result_bg = "#fffbeb"
+                result_border = "#fcd34d"
+                result_color = "#92400e"
+        elif answer is not None:
+            net_text = (
+                "이 전개도는 정육면체가 되는 전개도입니다."
+                if answer
+                else "이 전개도는 정육면체가 되지 않는 전개도입니다."
+            )
+            if prediction is not None:
+                match_text = "예상과 같아요! " if prediction == answer else "예상과 달라요. "
+            else:
+                match_text = ""
+            result_text = f"{match_text}{net_text}"
+            if answer:
+                result_bg = "#ecfdf5"
+                result_border = "#6ee7b7"
+                result_color = "#065f46"
+            else:
+                result_bg = "#fffbeb"
+                result_border = "#fcd34d"
+                result_color = "#92400e"
 
     html_code = f"""
     <!DOCTYPE html>
@@ -900,6 +913,7 @@ with tab1:
                 shape,
                 viewer_id=f"explore_{index}",
                 height=520,
+                mode="explore",
                 show_result_banner=True,
                 answer=answer,
                 prediction=current_pred
@@ -1078,9 +1092,12 @@ with tab2:
 
         else:
 
+            make_cells_sorted = sorted(st.session_state.make_cells)
             render_smooth_3d_viewer(
-                st.session_state.make_cells,
+                make_cells_sorted,
                 viewer_id="make_view",
                 height=520,
-                show_result_banner=False
+                mode="make",
+                show_result_banner=True,
+                is_valid_net=is_cube_net(make_cells_sorted)
             )
