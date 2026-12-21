@@ -1,4 +1,3 @@
-
 import streamlit as st
 import plotly.graph_objects as go
 import numpy as np
@@ -162,144 +161,217 @@ def rotation_matrix(axis, angle):
 
 def rotate_point_about_line(point, line_point, axis, angle):
     R = rotation_matrix(axis, angle)
-
     return line_point + R @ (point - line_point)
 
 
 # =====================================================
-# 4. 연결 관계를 유지하며 접기
+# 4. 접을 수 있는 변 찾기
+# =====================================================
+
+def get_bridges(cells):
+    """
+    한 변을 제거했을 때 도형이 두 부분으로 나뉘는 변을 찾는다.
+
+    이런 변을 기준으로 접으면 한쪽 종이 조각 전체가
+    함께 움직일 수 있다.
+
+    여러 경로로 연결되어 있어 한 변을 제거해도 분리되지
+    않는 부분은 접는 변으로 선택하지 않는다.
+    """
+
+    cells = set(cells)
+    discovery = {}
+    low = {}
+    bridges = set()
+    timer = [0]
+
+    def edge_key(a, b):
+        return tuple(sorted((a, b)))
+
+    def dfs(node, parent):
+        timer[0] += 1
+        discovery[node] = timer[0]
+        low[node] = timer[0]
+
+        x, y = node
+
+        for dx, dy in [
+            (1, 0), (-1, 0),
+            (0, 1), (0, -1)
+        ]:
+            neighbor = (x + dx, y + dy)
+
+            if neighbor not in cells:
+                continue
+
+            if neighbor == parent:
+                continue
+
+            if neighbor not in discovery:
+                dfs(neighbor, node)
+                low[node] = min(low[node], low[neighbor])
+
+                if low[neighbor] > discovery[node]:
+                    bridges.add(edge_key(node, neighbor))
+
+            else:
+                low[node] = min(low[node], discovery[neighbor])
+
+    if cells:
+        dfs(min(cells), None)
+
+    return bridges
+
+
+# =====================================================
+# 5. 실제 종이 접기 방식의 변환 계산
 # =====================================================
 
 def get_transforms(cells, progress=1.0):
     """
-    정사각형을 각각 독립적으로 움직이지 않고
-    부모 면과 자식 면의 연결 관계를 이용하여 접는다.
+    실제 종이 접기 방식으로 접는다.
+
+    - 접을 수 있는 공유 변을 기준으로 회전한다.
+    - 공유 변의 한쪽에 연결된 종이 조각 전체가 함께 움직인다.
+    - 여러 경로로 연결되어 있어 분리되지 않는 부분은 접히지 않는다.
 
     progress = 0 : 펼쳐진 상태
-    progress = 1 : 완전히 접힌 상태
-
-    각 자식 면은 부모 면의 공유 변을 회전축으로 삼는다.
-    자식 면의 하위 면도 같은 변환 관계를 이어받는다.
+    progress = 1 : 접을 수 있는 부분을 모두 접은 상태
     """
 
     cells = set(cells)
 
-    if not cells:
+    if not cells or not is_connected(cells):
         return None
 
-    if not is_connected(cells):
-        return None
-
-    # 시작 면을 고정하여 접기 순서를 일정하게 유지
     root = min(cells)
 
-    transforms = {
-        root: (
-            np.eye(3),
-            np.array([root[0], root[1], 0.0])
-        )
-    }
-
-    # 부모-자식 관계를 정하는 BFS
+    # 먼저 전체 면의 부모 관계를 BFS로 만든다.
+    parent = {root: None}
+    depth = {root: 0}
     queue = deque([root])
 
-    directions = [
-        (1, 0),
-        (0, 1),
-        (-1, 0),
-        (0, -1)
-    ]
-
     while queue:
+        current = queue.popleft()
+        x, y = current
 
-        parent = queue.popleft()
+        for dx, dy in [
+            (1, 0), (0, 1),
+            (-1, 0), (0, -1)
+        ]:
+            neighbor = (x + dx, y + dy)
 
-        parent_R, parent_center = transforms[parent]
+            if neighbor in cells and neighbor not in parent:
+                parent[neighbor] = current
+                depth[neighbor] = depth[current] + 1
+                queue.append(neighbor)
 
-        for dx, dy in directions:
+    # 접을 수 있는 변만 사용한다.
+    bridges = get_bridges(cells)
 
-            child = (
-                parent[0] + dx,
-                parent[1] + dy
-            )
+    # 모든 면은 처음에는 평면에 놓여 있다.
+    transforms = {
+        cell: (
+            np.eye(3),
+            np.array([cell[0], cell[1], 0.0])
+        )
+        for cell in cells
+    }
 
-            if child not in cells:
-                continue
+    # 부모에서 가까운 변부터 접는다.
+    fold_edges = []
 
-            # 이미 다른 경로로 연결된 면은 다시 계산하지 않음
-            if child in transforms:
-                continue
+    for child, par in parent.items():
+        if par is None:
+            continue
 
-            # 부모 면의 좌표계를 기준으로 자식 면의 위치 계산
-            flat_offset = np.array([
-                dx,
-                dy,
+        if tuple(sorted((par, child))) in bridges:
+            fold_edges.append((depth[child], par, child))
+
+    fold_edges.sort(key=lambda item: item[0])
+
+    for _, par, child in fold_edges:
+
+        dx = child[0] - par[0]
+        dy = child[1] - par[1]
+
+        parent_R, parent_center = transforms[par]
+
+        # 접는 변의 중심
+        edge_point = (
+            parent_center
+            + parent_R @ np.array([
+                dx * 0.5,
+                dy * 0.5,
                 0.0
             ])
+        )
 
-            child_center_flat = (
-                parent_center + parent_R @ flat_offset
-            )
+        # 접는 변의 방향과 회전 방향
+        if dx != 0:
+            axis = parent_R @ np.array([0.0, 1.0, 0.0])
+            angle_sign = -dx
+        else:
+            axis = parent_R @ np.array([1.0, 0.0, 0.0])
+            angle_sign = dy
 
-            # 두 면이 공유하는 변의 중심
-            edge_point = (
-                parent_center
-                + parent_R @ np.array([
-                    dx * 0.5,
-                    dy * 0.5,
-                    0.0
-                ])
-            )
+        angle = angle_sign * np.pi / 2 * progress
+        R_fold = rotation_matrix(axis, angle)
 
-            # 공유 변을 회전축으로 설정
-            if dx != 0:
+        # 해당 변을 제거했을 때 자식 쪽에 남는 면들을 찾는다.
+        moving_side = set()
+        side_queue = deque([child])
+        moving_side.add(child)
 
-                axis = parent_R @ np.array([
-                    0.0, 1.0, 0.0
-                ])
+        while side_queue:
+            current = side_queue.popleft()
+            x, y = current
 
-                angle_sign = -dx
+            for ddx, ddy in [
+                (1, 0), (-1, 0),
+                (0, 1), (0, -1)
+            ]:
+                neighbor = (x + ddx, y + ddy)
 
-            else:
+                if neighbor not in cells:
+                    continue
 
-                axis = parent_R @ np.array([
-                    1.0, 0.0, 0.0
-                ])
+                # 지금 접는 변은 통과하지 않는다.
+                if (
+                    (current == par and neighbor == child)
+                    or
+                    (current == child and neighbor == par)
+                ):
+                    continue
 
-                angle_sign = dy
+                if neighbor not in moving_side:
+                    moving_side.add(neighbor)
+                    side_queue.append(neighbor)
 
-            angle = (
-                angle_sign
-                * np.pi / 2
-                * progress
-            )
+        # 자식 쪽 종이 조각 전체를 같은 축으로 회전한다.
+        for cell in moving_side:
 
-            R_fold = rotation_matrix(axis, angle)
+            old_R, old_center = transforms[cell]
 
-            # 자식 면의 중심을 공유 변을 중심으로 회전
-            child_center = rotate_point_about_line(
-                child_center_flat,
+            new_center = rotate_point_about_line(
+                old_center,
                 edge_point,
                 axis,
                 angle
             )
 
-            # 자식 면의 방향도 함께 회전
-            child_R = R_fold @ parent_R
+            new_R = R_fold @ old_R
 
-            transforms[child] = (
-                child_R,
-                child_center
+            transforms[cell] = (
+                new_R,
+                new_center
             )
-
-            # 자식 면 아래에 연결된 면들도 이어서 접음
-            queue.append(child)
 
     return transforms
 
 
 # =====================================================
-# 5. 정육면체 전개도 판별
+# 6. 정육면체 전개도 판별
 # =====================================================
 
 def is_cube_net(cells):
@@ -312,7 +384,7 @@ def is_cube_net(cells):
     if not is_connected(cells):
         return False
 
-    # 정육면체 전개도는 6개 면이 5개의 공유 변으로 연결됨
+    # 정육면체 전개도는 6개 면이 5개의 변으로 연결된다.
     if count_shared_edges(cells) != 5:
         return False
 
@@ -322,24 +394,45 @@ def is_cube_net(cells):
         return False
 
     normals = []
+    centers = []
 
     for R, center in transforms.values():
 
-        normal = R @ np.array([
-            0.0, 0.0, 1.0
-        ])
+        normal = R @ np.array([0.0, 0.0, 1.0])
 
         normal = tuple(
             np.round(normal).astype(int)
         )
 
         normals.append(normal)
+        centers.append(center)
 
-    return len(set(normals)) == 6
+    # 6개 면의 방향이 모두 달라야 한다.
+    if len(set(normals)) != 6:
+        return False
+
+    # 면의 중심이 하나의 정육면체를 이루는지도 확인한다.
+    centers = np.array(centers)
+    normals = np.array(normals)
+
+    cube_center = np.mean(centers, axis=0)
+
+    expected_centers = (
+        cube_center + 0.5 * normals
+    )
+
+    if not np.allclose(
+        centers,
+        expected_centers,
+        atol=0.01
+    ):
+        return False
+
+    return True
 
 
 # =====================================================
-# 6. 예시 전개도 6개 준비
+# 7. 예시 전개도 6개 준비
 # =====================================================
 
 @st.cache_data
@@ -377,7 +470,7 @@ def prepare_examples():
 
 
 # =====================================================
-# 7. 2D 전개도 그리기
+# 8. 2D 전개도 그리기
 # =====================================================
 
 def draw_net(cells, height=250):
@@ -385,14 +478,12 @@ def draw_net(cells, height=250):
     fig = go.Figure()
 
     if not cells:
-
         fig.update_layout(
             height=height,
             margin=dict(l=5, r=5, t=5, b=5),
             xaxis=dict(visible=False),
             yaxis=dict(visible=False)
         )
-
         return fig
 
     for i, (x, y) in enumerate(cells):
@@ -442,7 +533,24 @@ def draw_net(cells, height=250):
 
 
 # =====================================================
-# 8. 3D 접기 시뮬레이션
+# 9. 전개도 반시계 방향 90도 회전
+# =====================================================
+
+def rotate_net_ccw(cells):
+    """
+    전개도 모양을 반시계 방향으로 90도 회전한다.
+    """
+
+    rotated = [
+        (-y, x)
+        for x, y in cells
+    ]
+
+    return normalize(rotated)
+
+
+# =====================================================
+# 10. 3D 접기 시뮬레이션
 # =====================================================
 
 def draw_3d(cells, progress=0.0, height=560):
@@ -457,12 +565,10 @@ def draw_3d(cells, progress=0.0, height=560):
     )
 
     if transforms is None:
-
         fig.update_layout(
             height=height,
             margin=dict(l=0, r=0, t=0, b=0)
         )
-
         return fig
 
     for i, cell in enumerate(cells):
@@ -472,7 +578,6 @@ def draw_3d(cells, progress=0.0, height=560):
 
         R, center = transforms[cell]
 
-        # 각 면의 네 꼭짓점
         local_vertices = [
             [-0.5, -0.5, 0],
             [0.5, -0.5, 0],
@@ -483,18 +588,12 @@ def draw_3d(cells, progress=0.0, height=560):
         vertices = []
 
         for v in local_vertices:
-
-            point = (
-                center
-                + R @ np.array(v)
-            )
-
+            point = center + R @ np.array(v)
             vertices.append(point)
 
         vertices = np.array(vertices)
 
         # 면 그리기
-        # 숫자는 표시하지 않으며 면은 약간 투명하게 처리
         fig.add_trace(go.Mesh3d(
             x=vertices[:, 0],
             y=vertices[:, 1],
@@ -578,7 +677,7 @@ def draw_3d(cells, progress=0.0, height=560):
 
 
 # =====================================================
-# 9. 세션 상태
+# 11. 세션 상태
 # =====================================================
 
 if "examples" not in st.session_state:
@@ -587,18 +686,15 @@ if "examples" not in st.session_state:
 if "selected_example" not in st.session_state:
     st.session_state.selected_example = None
 
-if "prediction" not in st.session_state:
-    st.session_state.prediction = None
-
-if "prediction_checked" not in st.session_state:
-    st.session_state.prediction_checked = False
-
 if "make_cells" not in st.session_state:
     st.session_state.make_cells = set()
 
+if "make_ready" not in st.session_state:
+    st.session_state.make_ready = False
+
 
 # =====================================================
-# 10. 탭 구성
+# 12. 탭 구성
 # =====================================================
 
 tab1, tab2 = st.tabs([
@@ -620,10 +716,7 @@ with tab1:
     if st.session_state.selected_example is None:
 
         st.subheader("정육면체의 전개도는 무엇일까요?")
-
-        st.info(
-            "탐구할 전개도를 골라봅시다."
-        )
+        st.info("탐구할 전개도를 골라봅시다.")
 
         examples = st.session_state.examples
 
@@ -634,14 +727,11 @@ with tab1:
             for col_index in range(3):
 
                 index = row * 3 + col_index
-
                 shape, answer = examples[index]
 
                 with cols[col_index]:
 
-                    st.markdown(
-                        f"#### 전개도 {index + 1}"
-                    )
+                    st.markdown(f"#### 전개도 {index + 1}")
 
                     st.plotly_chart(
                         draw_net(shape, height=190),
@@ -657,9 +747,6 @@ with tab1:
                     ):
 
                         st.session_state.selected_example = index
-                        st.session_state.prediction = None
-                        st.session_state.prediction_checked = False
-
                         st.rerun()
 
     # -------------------------------------------------
@@ -669,7 +756,6 @@ with tab1:
     else:
 
         index = st.session_state.selected_example
-
         shape, answer = st.session_state.examples[index]
 
         top_left, top_right = st.columns([1, 1])
@@ -680,11 +766,7 @@ with tab1:
         with top_right:
 
             if st.button("← 전개도 목록으로 돌아가기"):
-
                 st.session_state.selected_example = None
-                st.session_state.prediction = None
-                st.session_state.prediction_checked = False
-
                 st.rerun()
 
         left, right = st.columns(
@@ -704,7 +786,7 @@ with tab1:
                 draw_net(shape, height=300),
                 use_container_width=True,
                 config=PLOT_CONFIG,
-                key="selected_net"
+                key=f"selected_net_{index}"
             )
 
             prediction = st.radio(
@@ -713,30 +795,9 @@ with tab1:
                     "정육면체가 된다.",
                     "정육면체가 되지 않는다."
                 ],
-                key="prediction_radio"
+                key=f"prediction_radio_{index}",
+                horizontal=True
             )
-
-            if st.button(
-                "예상 확인하기",
-                type="primary",
-                use_container_width=True
-            ):
-
-                st.session_state.prediction = (
-                    prediction == "정육면체가 된다."
-                )
-
-                st.session_state.prediction_checked = True
-
-            if st.session_state.prediction_checked:
-
-                if st.session_state.prediction == answer:
-                    st.success("예상이 맞았어요! 🎉")
-                else:
-                    st.warning(
-                        "예상과 실제 결과가 다르네요. "
-                        "오른쪽에서 접어 봅시다."
-                    )
 
         # -------------------------------------------------
         # 오른쪽 : 접어보기
@@ -747,12 +808,12 @@ with tab1:
             st.subheader("② 접어보기")
 
             fold_progress = st.slider(
-                "동그라미를 드래그해 오른쪽으로 옮겨보세요.",
+                "접히는 정도를 조절해 보세요.",
                 min_value=0,
                 max_value=100,
                 value=0,
                 step=5,
-                key="explore_fold_slider"
+                key=f"explore_fold_slider_{index}"
             )
 
             st.plotly_chart(
@@ -763,12 +824,13 @@ with tab1:
                 ),
                 use_container_width=True,
                 config=PLOT_CONFIG,
-                key="explore_3d"
+                key=f"explore_3d_{index}"
             )
 
             if st.button(
                 "▶ 천천히 접어보기",
-                use_container_width=True
+                use_container_width=True,
+                key=f"explore_animation_button_{index}"
             ):
 
                 animation_area = st.empty()
@@ -783,46 +845,48 @@ with tab1:
                         ),
                         use_container_width=True,
                         config=PLOT_CONFIG,
-                        key=f"animation_{p}"
+                        key=f"animation_{index}_{p}"
                     )
 
                     time.sleep(0.07)
 
-            if fold_progress == 100:
+        # -------------------------------------------------
+        # 예상과 실제 결과 비교
+        # -------------------------------------------------
 
-                if answer:
+        if fold_progress == 100:
 
-                    st.success(
-                        "6개의 면이 서로 다른 방향으로 놓였어요. "
-                        "정육면체가 됩니다!"
-                    )
+            st.divider()
+            st.subheader("③ 예상과 실제 결과 비교하기")
 
-                else:
+            student_prediction = (
+                prediction == "정육면체가 된다."
+            )
 
-                    st.error(
-                        "면이 겹치거나 같은 방향으로 놓여요. "
-                        "정육면체가 되지 않습니다."
-                    )
+            if student_prediction == answer:
 
-            if (
-                st.session_state.prediction_checked
-                and fold_progress == 100
-            ):
+                st.success(
+                    "예상한 결과와 실제 결과가 같아요! 🎉"
+                )
 
-                st.divider()
-                st.markdown("**③ 예상과 실제 결과 비교하기**")
+            else:
 
-                if st.session_state.prediction == answer:
+                st.info(
+                    "예상과 실제 결과가 다르네요. "
+                    "접힌 모습을 다시 살펴보세요."
+                )
 
-                    st.success(
-                        "예상한 결과와 실제 결과가 같아요!"
-                    )
+            if answer:
 
-                else:
+                st.success(
+                    "이 전개도는 정육면체가 되는 전개도입니다."
+                )
 
-                    st.info(
-                        "접힌 모습을 살펴보며 예상이 달랐던 이유를 생각해 보세요."
-                    )
+            else:
+
+                st.warning(
+                    "이 전개도는 정육면체가 되지 않는 전개도입니다."
+                )
 
 
 # =====================================================
@@ -852,23 +916,37 @@ with tab2:
             f"현재 선택한 칸: {len(st.session_state.make_cells)} / 6"
         )
 
+        # 정사각형 사이의 간격을 줄이고 크기를 고정한다.
         st.markdown("""
         <style>
+        .st-key-square_grid [data-testid="stHorizontalBlock"] {
+            gap: 0px !important;
+        }
+
+        .st-key-square_grid [data-testid="column"] {
+            padding-left: 0px !important;
+            padding-right: 0px !important;
+            min-width: 0px !important;
+        }
+
         .st-key-square_grid div[data-testid="stButton"] {
             display: flex;
             justify-content: center;
+            margin: 0px !important;
+            padding: 0px !important;
         }
 
         .st-key-square_grid div[data-testid="stButton"] > button {
-            width: 54px !important;
-            min-width: 54px !important;
-            max-width: 54px !important;
-            height: 54px !important;
-            min-height: 54px !important;
-            max-height: 54px !important;
-            padding: 0 !important;
-            border-radius: 5px !important;
-            font-size: 25px !important;
+            width: 48px !important;
+            min-width: 48px !important;
+            max-width: 48px !important;
+            height: 48px !important;
+            min-height: 48px !important;
+            max-height: 48px !important;
+            padding: 0px !important;
+            margin: 0px !important;
+            border-radius: 2px !important;
+            font-size: 22px !important;
         }
         </style>
         """, unsafe_allow_html=True)
@@ -877,22 +955,19 @@ with tab2:
 
             for y in range(5):
 
-                cols = st.columns(5, gap="small")
+                cols = st.columns(5, gap=None)
 
                 for x in range(5):
 
                     with cols[x]:
 
                         cell = (x, y)
-
                         selected = (
                             cell in st.session_state.make_cells
                         )
 
-                        label = ""
-                        
                         if st.button(
-                            label,
+                            " ",
                             key=f"grid_{x}_{y}",
                             type=(
                                 "primary"
@@ -902,14 +977,17 @@ with tab2:
                         ):
 
                             if selected:
-
                                 st.session_state.make_cells.remove(cell)
 
                             elif len(st.session_state.make_cells) < 6:
-
                                 st.session_state.make_cells.add(cell)
 
+                            st.session_state.make_ready = False
                             st.rerun()
+
+        # -------------------------------------------------
+        # 버튼 : 전체 지우기 / 접어보기
+        # -------------------------------------------------
 
         st.divider()
 
@@ -923,39 +1001,73 @@ with tab2:
             ):
 
                 st.session_state.make_cells = set()
+                st.session_state.make_ready = False
                 st.rerun()
 
         with col2:
 
             if st.button(
-                "예시 모양 넣기",
+                "접어보기",
+                type="primary",
                 use_container_width=True
             ):
 
-                st.session_state.make_cells = set(
-                    st.session_state.examples[0][0]
-                )
+                if len(st.session_state.make_cells) != 6:
+                    st.warning("정사각형을 6개 선택해 주세요.")
 
-                st.rerun()
+                elif not is_connected(st.session_state.make_cells):
+                    st.warning(
+                        "정사각형 6개가 모두 변으로 연결되도록 만들어 주세요."
+                    )
 
-        st.markdown("**내가 만든 전개도**")
+                else:
+                    st.session_state.make_ready = True
+                    st.rerun()
 
-        if st.session_state.make_cells:
+        # -------------------------------------------------
+        # 안내 문구 : 정사각형 선택하기 아래에 배치
+        # -------------------------------------------------
+
+        if len(st.session_state.make_cells) < 6:
+
+            st.info(
+                "모눈에서 정사각형 6개를 선택해 주세요."
+            )
+
+        elif not is_connected(st.session_state.make_cells):
+
+            st.warning(
+                "정사각형 6개가 모두 변으로 연결되어야 합니다."
+            )
+
+        else:
+
+            st.caption(
+                "선택한 정사각형이 모두 연결되어 있어요. "
+                "'접어보기'를 눌러 확인해 보세요."
+            )
+
+        # -------------------------------------------------
+        # 내가 만든 전개도
+        # -------------------------------------------------
+
+        if st.session_state.make_ready:
+
+            st.divider()
+            st.markdown("**내가 만든 전개도**")
+
+            rotated_cells = rotate_net_ccw(
+                st.session_state.make_cells
+            )
 
             st.plotly_chart(
                 draw_net(
-                    sorted(st.session_state.make_cells),
+                    rotated_cells,
                     height=250
                 ),
                 use_container_width=True,
                 config=PLOT_CONFIG,
                 key="my_net_preview"
-            )
-
-        else:
-
-            st.info(
-                "모눈에서 정사각형을 선택해 주세요."
             )
 
     # -------------------------------------------------
@@ -966,24 +1078,18 @@ with tab2:
 
         st.subheader("② 접어보기")
 
-        cells = sorted(st.session_state.make_cells)
-
-        if len(cells) != 6:
+        if not st.session_state.make_ready:
 
             st.info(
-                "정사각형을 6개 선택하면 접어 볼 수 있어요."
-            )
-
-        elif not is_connected(cells):
-
-            st.warning(
-                "정사각형 6개가 모두 변으로 연결되도록 만들어 주세요."
+                "정사각형 6개를 선택하고 왼쪽의 '접어보기'를 눌러 주세요."
             )
 
         else:
 
+            cells = sorted(st.session_state.make_cells)
+
             make_progress = st.slider(
-                "접히는 정도",
+                "접히는 정도를 조절해 보세요.",
                 min_value=0,
                 max_value=100,
                 value=0,
@@ -1035,7 +1141,7 @@ with tab2:
 
                 else:
 
-                    st.error(
+                    st.warning(
                         "정육면체가 되지 않아요. "
-                        "면이 겹치는 부분이 있는지 살펴보세요."
+                        "접히지 않고 펼쳐진 부분이나 겹치는 부분을 살펴보세요."
                     )
