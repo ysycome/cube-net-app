@@ -478,10 +478,58 @@ def mirror_net_horizontal(cells):
 
 
 # =====================================================
-# 10. 3D 접기 시뮬레이션 (실시간 연동 + 여백 축소)
+# 10. 3D 접기 시뮬레이션 (고정 크기 + 시점 유지 + 여백 최소화)
 # =====================================================
 
-def draw_3d(cells, progress=0.0, height=700):
+@st.cache_data
+def get_fixed_scene_bounds(cells_tuple):
+    cells = list(cells_tuple)
+    local_vertices = [
+        [-0.5, -0.5, 0],
+        [0.5, -0.5, 0],
+        [0.5, 0.5, 0],
+        [-0.5, 0.5, 0]
+    ]
+
+    pts_list = []
+    for p in (0.0, 0.5, 1.0):
+        transforms = get_transforms(cells, p)
+        if transforms is None:
+            continue
+        for cell in cells:
+            if cell not in transforms:
+                continue
+            R, center = transforms[cell]
+            vertices = np.array([
+                center + R @ np.array(v)
+                for v in local_vertices
+            ])
+            vertices[:, 0] *= -1
+            pts_list.append(vertices)
+
+    if not pts_list:
+        half_range = 3.0
+        return (
+            [-half_range, half_range],
+            [-half_range, half_range],
+            [-half_range, half_range]
+        )
+
+    pts = np.vstack(pts_list)
+    mins = pts.min(axis=0)
+    maxs = pts.max(axis=0)
+    scene_center = (mins + maxs) / 2
+    span = max(float(np.max(maxs - mins)), 1.0)
+    half_range = span / 2 + 0.15
+
+    return (
+        [float(scene_center[0] - half_range), float(scene_center[0] + half_range)],
+        [float(scene_center[1] - half_range), float(scene_center[1] + half_range)],
+        [float(scene_center[2] - half_range), float(scene_center[2] + half_range)]
+    )
+
+
+def draw_3d(cells, progress=0.0, height=700, uirevision="cube_3d_scene"):
 
     fig = go.Figure()
     cells = sorted(cells)
@@ -491,11 +539,10 @@ def draw_3d(cells, progress=0.0, height=700):
     if transforms is None:
         fig.update_layout(
             height=height,
-            margin=dict(l=0, r=0, t=0, b=0)
+            margin=dict(l=0, r=0, t=0, b=0),
+            uirevision=uirevision
         )
         return fig
-
-    all_vertices = []
 
     for i, cell in enumerate(cells):
 
@@ -518,7 +565,6 @@ def draw_3d(cells, progress=0.0, height=700):
 
         vertices[:, 0] *= -1
         vertices = vertices[[0, 3, 2, 1]]
-        all_vertices.append(vertices)
 
         fig.add_trace(go.Mesh3d(
             x=vertices[:, 0],
@@ -549,32 +595,23 @@ def draw_3d(cells, progress=0.0, height=700):
             showlegend=False
         ))
 
-    if not all_vertices:
-        return fig
-
-    pts = np.vstack(all_vertices)
-    mins = pts.min(axis=0)
-    maxs = pts.max(axis=0)
-    scene_center = (mins + maxs) / 2
-    span = max(float(np.max(maxs - mins)), 1.0)
-    half_range = span / 2 + 0.05
-    x_range = [float(scene_center[0] - half_range), float(scene_center[0] + half_range)]
-    y_range = [float(scene_center[1] - half_range), float(scene_center[1] + half_range)]
-    z_range = [float(scene_center[2] - half_range), float(scene_center[2] + half_range)]
+    x_range, y_range, z_range = get_fixed_scene_bounds(tuple(cells))
 
     fig.update_layout(
         height=height,
         autosize=True,
         margin=dict(l=0, r=0, t=0, b=0),
         showlegend=False,
+        uirevision=uirevision,
         scene=dict(
+            domain=dict(x=[0.0, 1.0], y=[0.0, 1.0]),
             xaxis=dict(visible=False, range=x_range),
             yaxis=dict(visible=False, range=y_range),
             zaxis=dict(visible=False, range=z_range),
             aspectmode="cube",
             camera=dict(
                 projection=dict(type="orthographic"),
-                center=dict(x=0.0, y=0.0, z=0.12),
+                center=dict(x=0.0, y=0.0, z=0.22),
                 eye=dict(x=0.95, y=1.02, z=0.72)
             )
         )
@@ -607,6 +644,14 @@ if "show_explore_result" not in st.session_state:
 
 if "show_make_result" not in st.session_state:
     st.session_state.show_make_result = False
+
+st.markdown("""
+<style>
+[data-testid="stPlotlyChart"] {
+    margin-top: -48px !important;
+}
+</style>
+""", unsafe_allow_html=True)
 
 
 # =====================================================
@@ -719,6 +764,8 @@ with tab1:
 
         with right:
 
+            st.subheader("② 접어보기")
+
             fold_progress = st.slider(
                 "접히는 정도",
                 min_value=0,
@@ -729,12 +776,13 @@ with tab1:
                 key=f"explore_fold_slider_{index}"
             )
 
-            st.subheader("② 접어보기")
-
-            st.markdown("<div style='margin-top:-28px'></div>", unsafe_allow_html=True)
-
             st.plotly_chart(
-                draw_3d(shape, fold_progress / 100, height=700),
+                draw_3d(
+                    shape,
+                    fold_progress / 100,
+                    height=700,
+                    uirevision=f"explore_scene_{index}"
+                ),
                 use_container_width=True,
                 config=PLOT_CONFIG,
                 key=f"explore_3d_{index}"
@@ -944,9 +992,10 @@ with tab2:
 
     with right:
 
+        st.subheader("② 접어보기")
+
         if not st.session_state.make_ready:
 
-            st.subheader("② 접어보기")
             st.info(
                 "정사각형 6개를 선택하고 왼쪽의 "
                 "'접어보기'를 눌러 주세요."
@@ -966,12 +1015,13 @@ with tab2:
                 key="make_fold_slider"
             )
 
-            st.subheader("② 접어보기")
-
-            st.markdown("<div style='margin-top:-28px'></div>", unsafe_allow_html=True)
-
             st.plotly_chart(
-                draw_3d(cells, make_progress / 100, height=700),
+                draw_3d(
+                    cells,
+                    make_progress / 100,
+                    height=700,
+                    uirevision="make_scene"
+                ),
                 use_container_width=True,
                 config=PLOT_CONFIG,
                 key="make_3d"
