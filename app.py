@@ -597,9 +597,6 @@ def draw_3d_with_slider(cells, height=700):
             "xanchor": "left",
             "yanchor": "top",
             "pad": {"t": 0, "b": 0},
-            "ticklen": 0,
-            "showticklabels": False,
-            "currentvalue": {"prefix": ""},
             "steps": [
                 {
                     "label": " ",
