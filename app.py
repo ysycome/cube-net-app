@@ -639,20 +639,28 @@ if "selected_example" not in st.session_state:
 if "explored_examples" not in st.session_state:
     st.session_state.explored_examples = set()
 
+if "predictions" not in st.session_state:
+    st.session_state.predictions = {}
+
 if "make_cells" not in st.session_state:
     st.session_state.make_cells = set()
 
 if "make_ready" not in st.session_state:
     st.session_state.make_ready = False
 
-if "show_explore_result" not in st.session_state:
-    st.session_state.show_explore_result = False
-
 st.markdown("""
 <style>
 .st-key-explore_3d_box [data-testid="stPlotlyChart"],
 .st-key-make_3d_box [data-testid="stPlotlyChart"] {
     margin-top: 0px !important;
+}
+.pred-active button,
+.pred-active [data-testid="stBaseButton-secondary"],
+.pred-active [data-testid="stBaseButton-primary"] {
+    background-color: #e53935 !important;
+    border-color: #c62828 !important;
+    color: #ffffff !important;
+    font-weight: 700 !important;
 }
 </style>
 """, unsafe_allow_html=True)
@@ -675,7 +683,6 @@ with header_right:
             use_container_width=True
         ):
             st.session_state.selected_example = None
-            st.session_state.show_explore_result = False
             st.rerun()
 
 tab1, tab2 = st.tabs([
@@ -726,21 +733,27 @@ with tab1:
                     ):
                         st.session_state.selected_example = index
                         st.session_state.explored_examples.add(index)
-                        st.session_state.show_explore_result = False
                         st.rerun()
 
     else:
 
         index = st.session_state.selected_example
         shape, answer = st.session_state.examples[index]
+        current_pred = st.session_state.predictions.get(index)
 
-        st.subheader(f"{index + 1}번 전개도 탐구")
+        # 슬라이더 값을 제목 행보다 먼저 읽어 100% 도달 시 우측 설명창에 결과 발표
+        title_col, result_col = st.columns([1.8, 3.2], vertical_alignment="center")
+
+        with title_col:
+            st.subheader(f"{index + 1}번 전개도 탐구")
 
         left, right = st.columns([1, 1.2], gap="large")
 
         with left:
 
             st.subheader("① 예상하기")
+
+            st.info("이 전개도를 접으면 정육면체가 될까요?")
 
             st.plotly_chart(
                 draw_net(shape, height=300),
@@ -749,22 +762,31 @@ with tab1:
                 key=f"selected_net_{index}"
             )
 
-            prediction = st.radio(
-                "이 전개도를 접으면 정육면체가 될까요?",
-                [
-                    "정육면체가 된다.",
-                    "정육면체가 되지 않는다."
-                ],
-                key=f"prediction_radio_{index}",
-                horizontal=True
-            )
+            btn_yes, btn_no = st.columns(2, gap="small")
 
-            if st.button(
-                "결과 확인하기",
-                key=f"check_explore_{index}",
-                type="primary"
-            ):
-                st.session_state.show_explore_result = True
+            with btn_yes:
+                yes_cls = "pred-active" if current_pred is True else ""
+                st.markdown(f'<div class="{yes_cls}">', unsafe_allow_html=True)
+                if st.button(
+                    "된다",
+                    key=f"pred_yes_{index}",
+                    use_container_width=True
+                ):
+                    st.session_state.predictions[index] = True
+                    st.rerun()
+                st.markdown("</div>", unsafe_allow_html=True)
+
+            with btn_no:
+                no_cls = "pred-active" if current_pred is False else ""
+                st.markdown(f'<div class="{no_cls}">', unsafe_allow_html=True)
+                if st.button(
+                    "되지 않는다",
+                    key=f"pred_no_{index}",
+                    use_container_width=True
+                ):
+                    st.session_state.predictions[index] = False
+                    st.rerun()
+                st.markdown("</div>", unsafe_allow_html=True)
 
         with right:
 
@@ -793,31 +815,26 @@ with tab1:
                     key=f"explore_3d_{index}"
                 )
 
-        if st.session_state.show_explore_result:
-
-            st.divider()
-            st.subheader("③ 예상과 실제 결과 비교하기")
-
-            student_prediction = (
-                prediction == "정육면체가 된다."
+        if fold_progress == 100:
+            net_text = (
+                "이 전개도는 정육면체가 되는 전개도입니다."
+                if answer
+                else "이 전개도는 정육면체가 되지 않는 전개도입니다."
             )
-
-            if student_prediction == answer:
-                st.success("예상한 결과와 실제 결과가 같아요! 🎉")
-            else:
-                st.info(
-                    "예상과 실제 결과가 다르네요. "
-                    "접힌 모습을 다시 살펴보세요."
-                )
-
-            if answer:
-                st.success(
-                    "이 전개도는 정육면체가 되는 전개도입니다."
+            if current_pred is not None:
+                match_text = (
+                    "예상과 같아요! "
+                    if current_pred == answer
+                    else "예상과 달라요. "
                 )
             else:
-                st.warning(
-                    "이 전개도는 정육면체가 되지 않는 전개도입니다."
-                )
+                match_text = ""
+
+            with result_col:
+                if answer:
+                    st.success(f"{match_text}{net_text}")
+                else:
+                    st.warning(f"{match_text}{net_text}")
 
 
 # =====================================================
@@ -836,41 +853,7 @@ with tab2:
 
         st.subheader("① 정사각형 선택하기")
 
-        st.write(
-            f"현재 선택한 칸: {len(st.session_state.make_cells)} / 6"
-        )
-
-        col1, col2 = st.columns(2)
-
-        with col1:
-
-            if st.button(
-                "전체 지우기",
-                use_container_width=True
-            ):
-                st.session_state.make_cells = set()
-                st.session_state.make_ready = False
-                st.rerun()
-
-        with col2:
-
-            if st.button(
-                "접어보기",
-                type="primary",
-                use_container_width=True
-            ):
-
-                if len(st.session_state.make_cells) != 6:
-                    st.warning("정사각형을 6개 선택해 주세요.")
-
-                elif not is_connected(st.session_state.make_cells):
-                    st.warning(
-                        "정사각형 6개가 모두 변으로 연결되도록 만들어 주세요."
-                    )
-
-                else:
-                    st.session_state.make_ready = True
-                    st.rerun()
+        st.info("모눈에서 정사각형 6개를 선택해 주세요.")
 
         st.markdown("""
         <style>
@@ -975,18 +958,39 @@ with tab2:
 
         st.divider()
 
-        if len(st.session_state.make_cells) < 6:
+        col1, col2 = st.columns(2)
 
-            st.info("모눈에서 정사각형 6개를 선택해 주세요.")
+        with col1:
 
-        elif not is_connected(st.session_state.make_cells):
+            if st.button(
+                "전체 지우기",
+                use_container_width=True
+            ):
+                st.session_state.make_cells = set()
+                st.session_state.make_ready = False
+                st.rerun()
 
-            st.warning(
-                "정사각형 6개가 모두 변으로 연결되어야 합니다."
-            )
+        with col2:
 
-        else:
+            if st.button(
+                "접어보기",
+                type="primary",
+                use_container_width=True
+            ):
 
+                if len(st.session_state.make_cells) != 6:
+                    st.warning("정사각형을 6개 선택해 주세요.")
+
+                elif not is_connected(st.session_state.make_cells):
+                    st.warning(
+                        "정사각형 6개가 모두 변으로 연결되도록 만들어 주세요."
+                    )
+
+                else:
+                    st.session_state.make_ready = True
+                    st.rerun()
+
+        if len(st.session_state.make_cells) == 6 and is_connected(st.session_state.make_cells):
             st.caption(
                 "선택한 정사각형이 모두 연결되어 있어요. "
                 "'접어보기'를 눌러 확인해 보세요."
