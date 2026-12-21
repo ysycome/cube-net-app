@@ -485,11 +485,11 @@ def mirror_net_horizontal(cells):
 
 
 # =====================================================
-# 10. 3D 접기 시뮬레이션 (고정 크기 + 시점 유지 + 상단 여백 축소)
+# 10. 3D 접기 시뮬레이션 (상단 여백 최소화)
 # =====================================================
 
 @st.cache_data
-def get_fixed_scene_bounds(cells_tuple, pad_offset=0.12):
+def get_fixed_scene_bounds(cells_tuple, pad_offset=0.0):
     cells = list(cells_tuple)
     local_vertices = [
         [-0.5, -0.5, 0],
@@ -515,7 +515,7 @@ def get_fixed_scene_bounds(cells_tuple, pad_offset=0.12):
             pts_list.append(vertices)
 
     if not pts_list:
-        half_range = 2.4
+        half_range = 2.0
         return (
             [-half_range, half_range],
             [-half_range, half_range],
@@ -536,7 +536,7 @@ def get_fixed_scene_bounds(cells_tuple, pad_offset=0.12):
     )
 
 
-def draw_3d(cells, progress=0.0, height=560, uirevision="cube_3d_scene"):
+def draw_3d(cells, progress=0.0, height=450, uirevision="cube_3d_scene"):
 
     fig = go.Figure()
     cells = sorted(cells)
@@ -602,7 +602,7 @@ def draw_3d(cells, progress=0.0, height=560, uirevision="cube_3d_scene"):
             showlegend=False
         ))
 
-    x_range, y_range, z_range = get_fixed_scene_bounds(tuple(cells), pad_offset=0.12)
+    x_range, y_range, z_range = get_fixed_scene_bounds(tuple(cells), pad_offset=0.0)
 
     fig.update_layout(
         height=height,
@@ -618,8 +618,8 @@ def draw_3d(cells, progress=0.0, height=560, uirevision="cube_3d_scene"):
             aspectmode="cube",
             camera=dict(
                 projection=dict(type="orthographic"),
-                center=dict(x=0.0, y=0.0, z=0.0),
-                eye=dict(x=1.02, y=1.08, z=0.48)
+                center=dict(x=0.0, y=0.0, z=0.16),
+                eye=dict(x=0.72, y=0.76, z=0.34)
             )
         )
     )
@@ -654,6 +654,12 @@ if "show_make_result" not in st.session_state:
 
 st.markdown("""
 <style>
+.st-key-explore_3d_box,
+.st-key-make_3d_box {
+    overflow: hidden !important;
+    padding-top: 0px !important;
+    margin-top: -12px !important;
+}
 .st-key-explore_3d_box [data-testid="stPlotlyChart"],
 .st-key-make_3d_box [data-testid="stPlotlyChart"] {
     margin-top: 0px !important;
@@ -789,7 +795,7 @@ with tab1:
                     draw_3d(
                         shape,
                         fold_progress / 100,
-                        height=560,
+                        height=450,
                         uirevision=f"explore_scene_{index}"
                     ),
                     use_container_width=True,
@@ -1029,7 +1035,7 @@ with tab2:
                     draw_3d(
                         cells,
                         make_progress / 100,
-                        height=560,
+                        height=450,
                         uirevision="make_scene"
                     ),
                     use_container_width=True,
