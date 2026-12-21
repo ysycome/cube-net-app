@@ -619,14 +619,10 @@ with tab1:
 
     if st.session_state.selected_example is None:
 
-        st.subheader("전개도 6개 중 하나를 선택해 보세요.")
-
-        st.write(
-            "어떤 도형이 정육면체가 되는 전개도일까요?"
-        )
+        st.subheader("정육면체의 전개도는 무엇일까요?")
 
         st.info(
-            "전개도를 선택한 다음, 정육면체가 될지 먼저 예상해 보세요."
+            "탐구할 전개도를 골라봅시다."
         )
 
         examples = st.session_state.examples
@@ -655,7 +651,7 @@ with tab1:
                     )
 
                     if st.button(
-                        "이 전개도 선택하기",
+                        "이 전개도 탐구하기",
                         key=f"select_example_{index}",
                         use_container_width=True
                     ):
@@ -679,7 +675,7 @@ with tab1:
         top_left, top_right = st.columns([1, 1])
 
         with top_left:
-            st.subheader(f"전개도 {index + 1} 탐구")
+            st.subheader(f"{index + 1}번 전개도 탐구")
 
         with top_right:
 
@@ -702,7 +698,7 @@ with tab1:
 
         with left:
 
-            st.subheader("① 먼저 예상해 봅시다.")
+            st.subheader("① 예상하기")
 
             st.plotly_chart(
                 draw_net(shape, height=300),
@@ -748,10 +744,10 @@ with tab1:
 
         with right:
 
-            st.subheader("② 직접 접어 봅시다.")
+            st.subheader("② 접어보기")
 
             fold_progress = st.slider(
-                "접히는 정도",
+                "동그라미를 드래그해 오른쪽으로 옮겨보세요.",
                 min_value=0,
                 max_value=100,
                 value=0,
