@@ -18,9 +18,11 @@ def rotate(v, axis, angle):
     axis = np.array(axis, dtype=float)
     axis /= np.linalg.norm(axis)
     v = np.array(v, dtype=float)
-    return (v * np.cos(angle)
-            + np.cross(axis, v) * np.sin(angle)
-            + axis * np.dot(axis, v) * (1 - np.cos(angle))
+    return (
+        v * np.cos(angle)
+        + np.cross(axis, v) * np.sin(angle)
+        + axis * np.dot(axis, v) * (1 - np.cos(angle))
+    )
 
 
 def get_faces(cells):
