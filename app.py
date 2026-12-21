@@ -2,7 +2,6 @@ import streamlit as st
 import plotly.graph_objects as go
 import numpy as np
 import random
-import time
 from collections import deque
 
 # =====================================================
@@ -730,24 +729,6 @@ with tab1:
                 key=f"explore_3d_{index}"
             )
 
-            if st.button(
-                "▶ 천천히 접어보기",
-                use_container_width=True,
-                key=f"explore_animation_button_{index}"
-            ):
-
-                animation_area = st.empty()
-
-                for p in range(0, 101, 5):
-
-                    animation_area.plotly_chart(
-                        draw_3d(shape, p / 100, height=560),
-                        use_container_width=True,
-                        config=PLOT_CONFIG,
-                        key=f"animation_{index}_{p}"
-                    )
-
-                    time.sleep(0.07)
 
         if fold_progress == 100:
 
@@ -956,23 +937,6 @@ with tab2:
                 "'접어보기'를 눌러 확인해 보세요."
             )
 
-        # 내가 만든 전개도
-        if st.session_state.make_ready:
-
-            st.divider()
-            st.markdown("**내가 만든 전개도**")
-
-            mirrored_cells = mirror_net_horizontal(
-                st.session_state.make_cells
-            )
-
-            st.plotly_chart(
-                draw_net(mirrored_cells, height=250),
-                use_container_width=True,
-                config=PLOT_CONFIG,
-                key="my_net_preview"
-            )
-
     # -------------------------------------------------
     # 오른쪽 : 접어보기
     # -------------------------------------------------
@@ -1009,24 +973,6 @@ with tab2:
                 key="make_3d"
             )
 
-            if st.button(
-                "▶ 천천히 접어보기",
-                use_container_width=True,
-                key="make_animation"
-            ):
-
-                animation_area = st.empty()
-
-                for p in range(0, 101, 5):
-
-                    animation_area.plotly_chart(
-                        draw_3d(cells, p / 100, height=560),
-                        use_container_width=True,
-                        config=PLOT_CONFIG,
-                        key=f"make_animation_{p}"
-                    )
-
-                    time.sleep(0.07)
 
             if make_progress == 100:
 
