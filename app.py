@@ -481,9 +481,9 @@ def draw_net(cells, height=250):
 # 9. 전개도 좌우반전
 # =====================================================
 
-def mirror_net_horizontal_vertical(cells):
-    """전개도를 좌우·상하 모두 반전하고 원점 기준으로 정규화한다."""
-    mirrored = [(-x, -y) for x, y in cells]
+def mirror_net_horizontal(cells):
+    """전개도를 좌우반전하고 원점 기준으로 정규화한다."""
+    mirrored = [(-x, y) for x, y in cells]
     return normalize(mirrored)
 
 
@@ -558,18 +558,45 @@ def draw_3d(cells, progress=0.0, height=560):
             showlegend=False
         ))
 
+    # 실제 꼭짓점 범위에 맞춰 3D 장면을 자동 조절해 잘림을 방지한다.
+    all_vertices = []
+    for cell in cells:
+        if cell not in transforms:
+            continue
+        R, center = transforms[cell]
+        for vertex in [
+            [-0.5, -0.5, 0],
+            [0.5, -0.5, 0],
+            [0.5, 0.5, 0],
+            [-0.5, 0.5, 0]
+        ]:
+            point = center + R @ np.array(vertex)
+            point[0] *= -1  # 실제 화면의 좌우반전과 같은 좌표
+            all_vertices.append(point)
+
+    all_vertices = np.asarray(all_vertices, dtype=float)
+    mins = all_vertices.min(axis=0)
+    maxs = all_vertices.max(axis=0)
+    scene_center = (mins + maxs) / 2
+    span = max(float(np.max(maxs - mins)), 1.0)
+    half_range = span / 2 + 0.8
+    x_range = [float(scene_center[0] - half_range), float(scene_center[0] + half_range)]
+    y_range = [float(scene_center[1] - half_range), float(scene_center[1] + half_range)]
+    z_range = [float(scene_center[2] - half_range), float(scene_center[2] + half_range)]
+
     fig.update_layout(
         height=height,
-        margin=dict(l=0, r=0, t=10, b=0),
+        autosize=True,
+        margin=dict(l=8, r=8, t=12, b=8),
         showlegend=False,
-
         scene=dict(
-            xaxis=dict(visible=False, range=[-3, 5]),
-            yaxis=dict(visible=False, range=[-3, 5]),
-            zaxis=dict(visible=False, range=[-3, 5]),
+            xaxis=dict(visible=False, range=x_range),
+            yaxis=dict(visible=False, range=y_range),
+            zaxis=dict(visible=False, range=z_range),
             aspectmode="cube",
             camera=dict(
-                eye=dict(x=1.6, y=1.7, z=1.3)
+                projection=dict(type="orthographic"),
+                eye=dict(x=1.7, y=1.8, z=1.5)
             )
         )
     )
@@ -773,111 +800,68 @@ with tab2:
             f"현재 선택한 칸: {len(st.session_state.make_cells)} / 6"
         )
 
-        # 모눈의 셀 크기와 행·열 간격을 강제로 고정
+        # 모눈: 5개 열을 한 번만 만들고 각 열에 버튼 5개를 세로로 배치한다.
+        # 행마다 columns를 새로 만들지 않아 행 사이의 Streamlit 기본 간격을 제거한다.
         st.markdown("""
         <style>
-        /* 격자 컨테이너: 5칸 × 48px */
         .st-key-square_grid {
             width: 240px !important;
             min-width: 240px !important;
             max-width: 240px !important;
-            height: fit-content !important;
-            min-height: 0 !important;
             margin: 0 !important;
-            margin-block: 0 !important;
             padding: 0 !important;
-            padding-block: 0 !important;
-            --st-vertical-block-gap: 0px !important;
         }
 
-        /* 격자 안의 모든 세로 블록에서 상하 간격 제거 */
         .st-key-square_grid [data-testid="stVerticalBlock"],
         .st-key-square_grid [data-testid="stVerticalBlockBorderWrapper"] {
             display: flex !important;
             flex-direction: column !important;
-            gap: 0px !important;
-            row-gap: 0px !important;
+            align-items: flex-start !important;
+            gap: 0 !important;
+            row-gap: 0 !important;
             margin: 0 !important;
             padding: 0 !important;
         }
 
-        /* Streamlit 행 블록의 상하 여백과 높이를 버튼 크기에 맞춤 */
-        .st-key-square_grid [data-testid="stVerticalBlock"] > [data-testid="stHorizontalBlock"],
-        .st-key-square_grid [data-testid="stVerticalBlockBorderWrapper"] > [data-testid="stVerticalBlock"] > [data-testid="stHorizontalBlock"] {
-            flex: 0 0 48px !important;
-            height: 48px !important;
-            min-height: 48px !important;
-            max-height: 48px !important;
-            margin: 0 !important;
-            padding: 0 !important;
-        }
-
-        .st-key-square_grid [data-testid="stElementContainer"] {
-            height: 48px !important;
-            min-height: 48px !important;
-            max-height: 48px !important;
-            margin: 0 !important;
-            padding: 0 !important;
-            line-height: 0 !important;
-        }
-
-        /* 5개 열을 정확히 붙여 배치 */
         .st-key-square_grid [data-testid="stHorizontalBlock"] {
             display: flex !important;
-            flex-direction: row !important;
             flex-wrap: nowrap !important;
-            justify-content: flex-start !important;
             align-items: flex-start !important;
+            justify-content: flex-start !important;
             width: 240px !important;
             min-width: 240px !important;
             max-width: 240px !important;
-            gap: 0px !important;
-            column-gap: 0px !important;
-            row-gap: 0px !important;
-            margin: 0px !important;
-            margin-block: 0px !important;
-            padding: 0px !important;
-            line-height: 0 !important;
+            gap: 0 !important;
+            column-gap: 0 !important;
+            margin: 0 !important;
+            padding: 0 !important;
         }
 
-        /* 각 열의 기본 flex 여백과 내부 여백 제거 */
         .st-key-square_grid [data-testid="column"] {
             box-sizing: border-box !important;
             flex: 0 0 48px !important;
             width: 48px !important;
             min-width: 48px !important;
             max-width: 48px !important;
-            margin: 0px !important;
-            padding: 0px !important;
-            gap: 0px !important;
+            margin: 0 !important;
+            padding: 0 !important;
         }
 
-        /* 버튼을 감싸는 Streamlit 요소의 상하 여백 제거 */
         .st-key-square_grid [data-testid="stElementContainer"],
         .st-key-square_grid [data-testid="stButton"],
         .st-key-square_grid .stButton {
             box-sizing: border-box !important;
+            display: block !important;
             width: 48px !important;
             min-width: 48px !important;
             max-width: 48px !important;
-            margin: 0px !important;
-            padding: 0px !important;
-        }
-
-        .st-key-square_grid [data-testid="stElementContainer"] {
-            display: flex !important;
-            align-items: flex-start !important;
             height: 48px !important;
             min-height: 48px !important;
             max-height: 48px !important;
             margin: 0 !important;
-            margin-block: 0 !important;
             padding: 0 !important;
-            padding-block: 0 !important;
-            line-height: 0 !important;
         }
 
-        /* 실제 정사각형 버튼 */
         .st-key-square_grid [data-testid="stButton"] > button,
         .st-key-square_grid .stButton > button {
             box-sizing: border-box !important;
@@ -888,9 +872,9 @@ with tab2:
             height: 48px !important;
             min-height: 48px !important;
             max-height: 48px !important;
-            margin: 0px !important;
-            padding: 0px !important;
-            border-radius: 0px !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            border-radius: 0 !important;
             font-size: 22px !important;
             line-height: 1 !important;
         }
@@ -898,18 +882,11 @@ with tab2:
         """, unsafe_allow_html=True)
 
         with st.container(key="square_grid"):
+            grid_columns = st.columns(5, gap=None)
 
-            for y in range(5):
-
-                cols = st.columns(
-                    [1, 1, 1, 1, 1],
-                    gap="small"
-                )
-
-                for x in range(5):
-
-                    with cols[x]:
-
+            for x in range(5):
+                with grid_columns[x]:
+                    for y in range(5):
                         cell = (x, y)
                         selected = cell in st.session_state.make_cells
 
@@ -918,10 +895,8 @@ with tab2:
                             key=f"grid_{x}_{y}",
                             type="primary" if selected else "secondary"
                         ):
-
                             if selected:
                                 st.session_state.make_cells.remove(cell)
-
                             elif len(st.session_state.make_cells) < 6:
                                 st.session_state.make_cells.add(cell)
 
@@ -987,7 +962,7 @@ with tab2:
             st.divider()
             st.markdown("**내가 만든 전개도**")
 
-            mirrored_cells = mirror_net_horizontal_vertical(
+            mirrored_cells = mirror_net_horizontal(
                 st.session_state.make_cells
             )
 
