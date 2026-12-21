@@ -1,8 +1,11 @@
-import streamlit as st
-import plotly.graph_objects as go
-import numpy as np
-import random
+import json
 from collections import deque
+import random
+
+import numpy as np
+import plotly.graph_objects as go
+import streamlit as st
+import streamlit.components.v1 as components
 
 # =====================================================
 # 1. 기본 설정
@@ -473,22 +476,12 @@ def draw_net(cells, height=250, line_width=2):
 
 
 # =====================================================
-# 9. 전개도 좌우반전
-# =====================================================
-
-def mirror_net_horizontal(cells):
-    """전개도를 좌우반전하고 원점 기준으로 정규화한다."""
-    mirrored = [(-x, y) for x, y in cells]
-    return normalize(mirrored)
-
-
-# =====================================================
-# 10. 3D 접기 시뮬레이션 (고정 크기 + 시점 유지 + 상단 여백 축소)
+# 9. 브라우저 내 3D 접기 뷰어 (시점 100% 유지 + 잘림 방지)
 # =====================================================
 
 @st.cache_data
-def get_fixed_scene_bounds(cells_tuple, pad_offset=0.12):
-    cells = list(cells_tuple)
+def build_fold_frames_data(cells_tuple, steps=21):
+    cells = sorted(cells_tuple)
     local_vertices = [
         [-0.5, -0.5, 0],
         [0.5, -0.5, 0],
@@ -496,12 +489,18 @@ def get_fixed_scene_bounds(cells_tuple, pad_offset=0.12):
         [-0.5, 0.5, 0]
     ]
 
-    pts_list = []
-    for p in (0.0, 0.5, 1.0):
-        transforms = get_transforms(cells, p)
+    frames = []
+    all_pts = []
+
+    for s in range(steps):
+        progress = s / (steps - 1)
+        transforms = get_transforms(cells, progress)
         if transforms is None:
+            frames.append([])
             continue
-        for cell in cells:
+
+        step_faces = []
+        for i, cell in enumerate(cells):
             if cell not in transforms:
                 continue
             R, center = transforms[cell]
@@ -510,216 +509,231 @@ def get_fixed_scene_bounds(cells_tuple, pad_offset=0.12):
                 for v in local_vertices
             ])
             vertices[:, 0] *= -1
-            pts_list.append(vertices)
+            vertices = vertices[[0, 3, 2, 1]]
+            all_pts.append(vertices)
 
-    if not pts_list:
-        half_range = 2.4
-        return (
-            [-half_range, half_range],
-            [-half_range, half_range],
-            [-half_range, half_range]
-        )
+            step_faces.append({
+                "x": vertices[:, 0].round(4).tolist(),
+                "y": vertices[:, 1].round(4).tolist(),
+                "z": vertices[:, 2].round(4).tolist(),
+                "color": COLORS[i % len(COLORS)]
+            })
+        frames.append(step_faces)
 
-    pts = np.vstack(pts_list)
+    if not all_pts:
+        bounds = {
+            "x": [-2.5, 2.5],
+            "y": [-2.5, 2.5],
+            "z": [-2.5, 2.5]
+        }
+        return frames, bounds
+
+    pts = np.vstack(all_pts)
     mins = pts.min(axis=0)
     maxs = pts.max(axis=0)
-    scene_center = (mins + maxs) / 2
-    span = max(float(np.max(maxs - mins)), 1.0)
-    half_range = span / 2 + pad_offset
+    center = (mins + maxs) / 2
+    # 대각선 회전 시에도 절대 잘리지 않도록 3D 구 반경 기준으로 여유 확보
+    radius = float(np.max(np.linalg.norm(pts - center, axis=1)))
+    half = max(radius * 1.15, 1.5)
 
-    return (
-        [float(scene_center[0] - half_range), float(scene_center[0] + half_range)],
-        [float(scene_center[1] - half_range), float(scene_center[1] + half_range)],
-        [float(scene_center[2] - half_range), float(scene_center[2] + half_range)]
-    )
+    bounds = {
+        "x": [float(center[0] - half), float(center[0] + half)],
+        "y": [float(center[1] - half), float(center[1] + half)],
+        "z": [float(center[2] - half), float(center[2] + half)]
+    }
+    return frames, bounds
 
 
-def draw_3d(cells, progress=0.0, height=560, uirevision="cube_3d_scene"):
+def render_smooth_3d_viewer(
+    cells,
+    viewer_id="viewer",
+    height=560,
+    show_result_banner=False,
+    answer=None,
+    prediction=None
+):
+    frames, bounds = build_fold_frames_data(tuple(sorted(cells)), steps=21)
+    frames_json = json.dumps(frames)
+    bounds_json = json.dumps(bounds)
 
-    fig = go.Figure()
-    cells = sorted(cells)
+    result_text = ""
+    result_bg = "#eef6ff"
+    result_border = "#90caf9"
+    result_color = "#1e3a8a"
 
-    transforms = get_transforms(cells, progress)
-
-    if transforms is None:
-        fig.update_layout(
-            height=height,
-            margin=dict(l=0, r=0, t=0, b=0),
-            uirevision=uirevision
+    if show_result_banner and answer is not None:
+        net_text = (
+            "이 전개도는 정육면체가 되는 전개도입니다."
+            if answer
+            else "이 전개도는 정육면체가 되지 않는 전개도입니다."
         )
-        return fig
+        if prediction is not None:
+            match_text = "예상과 같아요! " if prediction == answer else "예상과 달라요. "
+        else:
+            match_text = ""
+        result_text = f"{match_text}{net_text}"
+        if answer:
+            result_bg = "#ecfdf5"
+            result_border = "#6ee7b7"
+            result_color = "#065f46"
+        else:
+            result_bg = "#fffbeb"
+            result_border = "#fcd34d"
+            result_color = "#92400e"
 
-    for i, cell in enumerate(cells):
+    html_code = f"""
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <meta charset="utf-8" />
+      <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+      <style>
+        body {{
+          margin: 0;
+          padding: 0;
+          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+          overflow: hidden;
+        }}
+        .wrap {{
+          width: 100%;
+          box-sizing: border-box;
+        }}
+        .slider-row {{
+          display: flex;
+          align-items: center;
+          padding: 6px 4px 4px 4px;
+        }}
+        input[type=range] {{
+          width: 100%;
+          accent-color: #ef4444;
+          cursor: pointer;
+          height: 6px;
+        }}
+        .result-banner {{
+          display: none;
+          margin: 6px 4px 0 4px;
+          padding: 10px 14px;
+          border-radius: 8px;
+          font-size: 14px;
+          font-weight: 600;
+          background: {result_bg};
+          border: 1px solid {result_border};
+          color: {result_color};
+        }}
+        #plot-{viewer_id} {{
+          width: 100%;
+          height: {height}px;
+        }}
+      </style>
+    </head>
+    <body>
+      <div class="wrap">
+        <div class="slider-row">
+          <input id="slider-{viewer_id}" type="range" min="0" max="20" step="1" value="0" />
+        </div>
+        <div id="result-{viewer_id}" class="result-banner">{result_text}</div>
+        <div id="plot-{viewer_id}"></div>
+      </div>
 
-        if cell not in transforms:
-            continue
+      <script>
+        const frames = {frames_json};
+        const bounds = {bounds_json};
+        const showResult = {"true" if show_result_banner else "false"};
+        const plotEl = document.getElementById("plot-{viewer_id}");
+        const sliderEl = document.getElementById("slider-{viewer_id}");
+        const resultEl = document.getElementById("result-{viewer_id}");
 
-        R, center = transforms[cell]
+        function makeTraces(stepIdx) {{
+          const faces = frames[stepIdx] || [];
+          const traces = [];
+          for (let i = 0; i < faces.length; i++) {{
+            const f = faces[i];
+            traces.push({{
+              type: "mesh3d",
+              x: f.x,
+              y: f.y,
+              z: f.z,
+              i: [0, 0],
+              j: [1, 2],
+              k: [2, 3],
+              color: f.color,
+              opacity: 0.72,
+              flatshading: true,
+              showscale: false,
+              hoverinfo: "skip"
+            }});
+            traces.push({{
+              type: "scatter3d",
+              x: [f.x[0], f.x[1], f.x[2], f.x[3], f.x[0]],
+              y: [f.y[0], f.y[1], f.y[2], f.y[3], f.y[0]],
+              z: [f.z[0], f.z[1], f.z[2], f.z[3], f.z[0]],
+              mode: "lines",
+              line: {{ color: "#333333", width: 5 }},
+              hoverinfo: "skip",
+              showlegend: false
+            }});
+          }}
+          return traces;
+        }}
 
-        local_vertices = [
-            [-0.5, -0.5, 0],
-            [0.5, -0.5, 0],
-            [0.5, 0.5, 0],
-            [-0.5, 0.5, 0]
-        ]
+        const layout = {{
+          height: {height},
+          margin: {{ l: 0, r: 0, t: 0, b: 0 }},
+          showlegend: false,
+          uirevision: "lock-camera-{viewer_id}",
+          scene: {{
+            uirevision: "lock-camera-{viewer_id}",
+            dragmode: "orbit",
+            aspectmode: "cube",
+            domain: {{ x: [0, 1], y: [0, 1] }},
+            xaxis: {{ visible: false, range: bounds.x }},
+            yaxis: {{ visible: false, range: bounds.y }},
+            zaxis: {{ visible: false, range: bounds.z }},
+            camera: {{
+              projection: {{ type: "orthographic" }},
+              center: {{ x: 0, y: 0, z: 0 }},
+              eye: {{ x: 1.55, y: 1.55, z: 0.85 }}
+            }}
+          }}
+        }};
 
-        vertices = np.array([
-            center + R @ np.array(v)
-            for v in local_vertices
-        ])
+        Plotly.newPlot(plotEl, makeTraces(0), layout, {{
+          displayModeBar: false,
+          scrollZoom: false,
+          responsive: true
+        }});
 
-        vertices[:, 0] *= -1
-        vertices = vertices[[0, 3, 2, 1]]
+        sliderEl.addEventListener("input", () => {{
+          const idx = parseInt(sliderEl.value, 10);
+          const nextTraces = makeTraces(idx);
+          Plotly.react(plotEl, nextTraces, {{
+            ...plotEl.layout,
+            uirevision: "lock-camera-{viewer_id}",
+            scene: {{
+              ...plotEl.layout.scene,
+              uirevision: "lock-camera-{viewer_id}",
+              camera: plotEl._fullLayout.scene._scene.getCamera()
+            }}
+          }}, {{
+            displayModeBar: false,
+            scrollZoom: false,
+            responsive: true
+          }});
 
-        fig.add_trace(go.Mesh3d(
-            x=vertices[:, 0],
-            y=vertices[:, 1],
-            z=vertices[:, 2],
-            i=[0, 0],
-            j=[1, 2],
-            k=[2, 3],
-            color=COLORS[i % len(COLORS)],
-            opacity=0.68,
-            flatshading=True,
-            showscale=False,
-            hoverinfo="skip"
-        ))
-
-        outline = np.vstack([
-            vertices,
-            vertices[0]
-        ])
-
-        fig.add_trace(go.Scatter3d(
-            x=outline[:, 0],
-            y=outline[:, 1],
-            z=outline[:, 2],
-            mode="lines",
-            line=dict(color="#333333", width=5),
-            hoverinfo="skip",
-            showlegend=False
-        ))
-
-    x_range, y_range, z_range = get_fixed_scene_bounds(tuple(cells), pad_offset=0.12)
-
-    fig.update_layout(
-        height=height,
-        autosize=True,
-        margin=dict(l=0, r=0, t=0, b=0),
-        showlegend=False,
-        uirevision=uirevision,
-        scene=dict(
-            uirevision=uirevision,
-            dragmode="orbit",
-            domain=dict(x=[0.0, 1.0], y=[0.0, 1.0]),
-            xaxis=dict(visible=False, range=x_range),
-            yaxis=dict(visible=False, range=y_range),
-            zaxis=dict(visible=False, range=z_range),
-            aspectmode="cube",
-            camera=dict(
-                projection=dict(type="orthographic"),
-                center=dict(x=0.0, y=0.0, z=0.0),
-                eye=dict(x=1.02, y=1.08, z=0.48)
-            )
-        )
-    )
-
-    return fig
+          if (showResult) {{
+            resultEl.style.display = idx === 20 ? "block" : "none";
+          }}
+        }});
+      </script>
+    </body>
+    </html>
+    """
+    extra_h = 90 if show_result_banner else 45
+    components.html(html_code, height=height + extra_h, scrolling=False)
 
 
 # =====================================================
-# 11. 3D 접기 프래그먼트 (슬라이더 이동 시 시점 유지)
-# =====================================================
-
-@st.fragment
-def render_explore_fold_panel(index, shape, answer, result_placeholder):
-    st.subheader("② 접어보기")
-
-    fold_progress = st.slider(
-        "접히는 정도",
-        min_value=0,
-        max_value=100,
-        value=0,
-        step=5,
-        label_visibility="collapsed",
-        key=f"explore_fold_slider_{index}"
-    )
-
-    with st.container(key="explore_3d_box"):
-        st.plotly_chart(
-            draw_3d(
-                shape,
-                fold_progress / 100,
-                height=560,
-                uirevision=f"explore_scene_{index}"
-            ),
-            use_container_width=True,
-            config=PLOT_CONFIG,
-            key=f"explore_3d_{index}"
-        )
-
-    current_pred = st.session_state.predictions.get(index)
-    with result_placeholder.container():
-        if fold_progress == 100:
-            net_text = (
-                "이 전개도는 정육면체가 되는 전개도입니다."
-                if answer
-                else "이 전개도는 정육면체가 되지 않는 전개도입니다."
-            )
-            if current_pred is not None:
-                match_text = (
-                    "예상과 같아요! "
-                    if current_pred == answer
-                    else "예상과 달라요. "
-                )
-            else:
-                match_text = ""
-
-            if answer:
-                st.success(f"{match_text}{net_text}")
-            else:
-                st.warning(f"{match_text}{net_text}")
-
-
-@st.fragment
-def render_make_fold_panel(cells_tuple):
-    st.subheader("② 접어보기")
-
-    if not st.session_state.make_ready:
-        st.info(
-            "정사각형 6개를 선택하고 왼쪽의 "
-            "'접어보기'를 눌러 주세요."
-        )
-        return
-
-    cells = list(cells_tuple)
-
-    make_progress = st.slider(
-        "접히는 정도",
-        min_value=0,
-        max_value=100,
-        value=0,
-        step=5,
-        label_visibility="collapsed",
-        key="make_fold_slider"
-    )
-
-    with st.container(key="make_3d_box"):
-        st.plotly_chart(
-            draw_3d(
-                cells,
-                make_progress / 100,
-                height=560,
-                uirevision="make_scene"
-            ),
-            use_container_width=True,
-            config=PLOT_CONFIG,
-            key="make_3d"
-        )
-
-
-# =====================================================
-# 12. 세션 상태
+# 10. 세션 상태
 # =====================================================
 
 if "examples" not in st.session_state:
@@ -740,18 +754,9 @@ if "make_cells" not in st.session_state:
 if "make_ready" not in st.session_state:
     st.session_state.make_ready = False
 
-st.markdown("""
-<style>
-.st-key-explore_3d_box [data-testid="stPlotlyChart"],
-.st-key-make_3d_box [data-testid="stPlotlyChart"] {
-    margin-top: 0px !important;
-}
-</style>
-""", unsafe_allow_html=True)
-
 
 # =====================================================
-# 13. 최상단 헤더 + 탭 구성
+# 11. 최상단 헤더 + 탭 구성
 # =====================================================
 
 header_left, header_right = st.columns([4, 1], vertical_alignment="center")
@@ -825,13 +830,7 @@ with tab1:
         shape, answer = st.session_state.examples[index]
         current_pred = st.session_state.predictions.get(index)
 
-        title_col, result_col = st.columns([1.8, 3.2], vertical_alignment="center")
-
-        with title_col:
-            st.subheader(f"{index + 1}번 전개도 탐구")
-
-        with result_col:
-            result_placeholder = st.empty()
+        st.subheader(f"{index + 1}번 전개도 탐구")
 
         left, right = st.columns([1, 1.2], gap="large")
 
@@ -895,7 +894,16 @@ with tab1:
 
         with right:
 
-            render_explore_fold_panel(index, shape, answer, result_placeholder)
+            st.subheader("② 접어보기")
+
+            render_smooth_3d_viewer(
+                shape,
+                viewer_id=f"explore_{index}",
+                height=520,
+                show_result_banner=True,
+                answer=answer,
+                prediction=current_pred
+            )
 
 
 # =====================================================
@@ -1059,4 +1067,20 @@ with tab2:
 
     with right:
 
-        render_make_fold_panel(tuple(sorted(st.session_state.make_cells)))
+        st.subheader("② 접어보기")
+
+        if not st.session_state.make_ready:
+
+            st.info(
+                "정사각형 6개를 선택하고 왼쪽의 "
+                "'접어보기'를 눌러 주세요."
+            )
+
+        else:
+
+            render_smooth_3d_viewer(
+                st.session_state.make_cells,
+                viewer_id="make_view",
+                height=520,
+                show_result_banner=False
+            )
