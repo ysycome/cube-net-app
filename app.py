@@ -487,101 +487,93 @@ def mirror_net_horizontal(cells):
 
 
 # =====================================================
-# 10. 3D 접기 시뮬레이션
+# 10. 3D 접기 시뮬레이션 (드래그 중 실시간 이동)
 # =====================================================
 
-def draw_3d(cells, progress=0.0, height=560):
-
-    fig = go.Figure()
+def draw_3d_with_slider(cells, height=560):
     cells = sorted(cells)
+    steps = list(range(0, 105, 5))  # 0, 5, ..., 100
 
-    transforms = get_transforms(cells, progress)
-
-    if transforms is None:
+    transforms_0 = get_transforms(cells, 0.0)
+    if transforms_0 is None:
+        fig = go.Figure()
         fig.update_layout(
             height=height,
             margin=dict(l=0, r=0, t=0, b=0)
         )
         return fig
 
-    for i, cell in enumerate(cells):
+    # 모든 프레임의 꼭짓점 범위를 합쳐 카메라 박스를 고정한다.
+    all_pts = []
+    frame_transforms = {}
+    for p in steps:
+        t = get_transforms(cells, p / 100.0)
+        frame_transforms[p] = t
+        for cell in cells:
+            if cell not in t:
+                continue
+            R, center = t[cell]
+            for v in [[-0.5, -0.5, 0], [0.5, -0.5, 0], [0.5, 0.5, 0], [-0.5, 0.5, 0]]:
+                pt = center + R @ np.array(v)
+                pt[0] *= -1
+                all_pts.append(pt)
 
-        if cell not in transforms:
-            continue
-
-        R, center = transforms[cell]
-
-        local_vertices = [
-            [-0.5, -0.5, 0],
-            [0.5, -0.5, 0],
-            [0.5, 0.5, 0],
-            [-0.5, 0.5, 0]
-        ]
-
-        vertices = np.array([
-            center + R @ np.array(v)
-            for v in local_vertices
-        ])
-
-        # 접어보기 3D 결과를 좌우반전한다.
-        # 반사 후 면의 앞면 방향이 유지되도록 꼭짓점 순서도 조정한다.
-        vertices[:, 0] *= -1
-        vertices = vertices[[0, 3, 2, 1]]
-
-        fig.add_trace(go.Mesh3d(
-            x=vertices[:, 0],
-            y=vertices[:, 1],
-            z=vertices[:, 2],
-            i=[0, 0],
-            j=[1, 2],
-            k=[2, 3],
-            color=COLORS[i % len(COLORS)],
-            opacity=0.68,
-            flatshading=True,
-            showscale=False,
-            hoverinfo="skip"
-        ))
-
-        outline = np.vstack([
-            vertices,
-            vertices[0]
-        ])
-
-        fig.add_trace(go.Scatter3d(
-            x=outline[:, 0],
-            y=outline[:, 1],
-            z=outline[:, 2],
-            mode="lines",
-            line=dict(color="#333333", width=5),
-            hoverinfo="skip",
-            showlegend=False
-        ))
-
-    # 실제 꼭짓점 범위에 맞춰 3D 장면을 자동 조절해 잘림을 방지한다.
-    all_vertices = []
-    for cell in cells:
-        if cell not in transforms:
-            continue
-        R, center = transforms[cell]
-        for vertex in [
-            [-0.5, -0.5, 0],
-            [0.5, -0.5, 0],
-            [0.5, 0.5, 0],
-            [-0.5, 0.5, 0]
-        ]:
-            point = center + R @ np.array(vertex)
-            point[0] *= -1  # 실제 화면의 좌우반전과 같은 좌표
-            all_vertices.append(point)
-
-    all_vertices = np.asarray(all_vertices, dtype=float)
-    mins = all_vertices.min(axis=0)
-    maxs = all_vertices.max(axis=0)
+    all_pts = np.asarray(all_pts, dtype=float)
+    mins = all_pts.min(axis=0)
+    maxs = all_pts.max(axis=0)
     scene_center = (mins + maxs) / 2
     span = max(float(np.max(maxs - mins)), 1.0)
     half_range = span / 2 + 0.8
     x_range = [float(scene_center[0] - half_range), float(scene_center[0] + half_range)]
     y_range = [float(scene_center[1] - half_range), float(scene_center[1] + half_range)]
     z_range = [float(scene_center[2] - half_range), float(scene_center[2] + half_range)]
+
+    def make_traces(progress_step):
+        transforms = frame_transforms[progress_step]
+        traces = []
+        for i, cell in enumerate(cells):
+            if cell not in transforms:
+                continue
+            R, center = transforms[cell]
+            vertices = np.array([
+                center + R @ np.array(v)
+                for v in [[-0.5, -0.5, 0], [0.5, -0.5, 0], [0.5, 0.5, 0], [-0.5, 0.5, 0]]
+            ])
+            # 접어보기 3D 결과를 좌우반전한다.
+            vertices[:, 0] *= -1
+            vertices = vertices[[0, 3, 2, 1]]
+
+            traces.append(go.Mesh3d(
+                x=vertices[:, 0],
+                y=vertices[:, 1],
+                z=vertices[:, 2],
+                i=[0, 0],
+                j=[1, 2],
+                k=[2, 3],
+                color=COLORS[i % len(COLORS)],
+                opacity=0.68,
+                flatshading=True,
+                showscale=False,
+                hoverinfo="skip"
+            ))
+
+            outline = np.vstack([vertices, vertices[0]])
+            traces.append(go.Scatter3d(
+                x=outline[:, 0],
+                y=outline[:, 1],
+                z=outline[:, 2],
+                mode="lines",
+                line=dict(color="#333333", width=5),
+                hoverinfo="skip",
+                showlegend=False
+            ))
+        return traces
+
+    fig = go.Figure(data=make_traces(0))
+    fig.frames = [
+        go.Frame(data=make_traces(p), name=str(p))
+        for p in steps
+    ]
 
     fig.update_layout(
         height=height,
@@ -597,7 +589,27 @@ def draw_3d(cells, progress=0.0, height=560):
                 projection=dict(type="orthographic"),
                 eye=dict(x=1.7, y=1.8, z=1.5)
             )
-        )
+        ),
+        sliders=[{
+            "active": 0,
+            "pad": {"t": 20, "b": 10},
+            "currentvalue": {"prefix": "접히는 정도: ", "suffix": "%"},
+            "steps": [
+                {
+                    "label": str(p),
+                    "method": "animate",
+                    "args": [
+                        [str(p)],
+                        {
+                            "mode": "immediate",
+                            "frame": {"duration": 0, "redraw": True},
+                            "transition": {"duration": 0}
+                        }
+                    ]
+                }
+                for p in steps
+            ]
+        }]
     )
 
     return fig
@@ -618,6 +630,12 @@ if "make_cells" not in st.session_state:
 
 if "make_ready" not in st.session_state:
     st.session_state.make_ready = False
+
+if "show_explore_result" not in st.session_state:
+    st.session_state.show_explore_result = False
+
+if "show_make_result" not in st.session_state:
+    st.session_state.show_make_result = False
 
 
 # =====================================================
@@ -669,6 +687,7 @@ with tab1:
                         use_container_width=True
                     ):
                         st.session_state.selected_example = index
+                        st.session_state.show_explore_result = False
                         st.rerun()
 
     else:
@@ -684,6 +703,7 @@ with tab1:
         with top_right:
             if st.button("← 전개도 목록으로 돌아가기"):
                 st.session_state.selected_example = None
+                st.session_state.show_explore_result = False
                 st.rerun()
 
         left, right = st.columns([1, 1.2], gap="large")
@@ -712,25 +732,19 @@ with tab1:
         with right:
 
             st.subheader("② 접어보기")
-
-            fold_progress = st.slider(
-                "접히는 정도를 조절해 보세요.",
-                min_value=0,
-                max_value=100,
-                value=0,
-                step=5,
-                key=f"explore_fold_slider_{index}"
-            )
+            st.caption("아래 슬라이더를 끌어서 접히는 모습을 살펴보세요.")
 
             st.plotly_chart(
-                draw_3d(shape, fold_progress / 100, height=560),
+                draw_3d_with_slider(shape, height=580),
                 use_container_width=True,
                 config=PLOT_CONFIG,
                 key=f"explore_3d_{index}"
             )
 
+            if st.button("결과 확인하기", key=f"check_explore_{index}", type="primary"):
+                st.session_state.show_explore_result = True
 
-        if fold_progress == 100:
+        if st.session_state.show_explore_result:
 
             st.divider()
             st.subheader("③ 예상과 실제 결과 비교하기")
@@ -781,14 +795,14 @@ with tab2:
             f"현재 선택한 칸: {len(st.session_state.make_cells)} / 6"
         )
 
-        # 모눈: 5개 열을 한 번만 만들고 각 열에 버튼 5개를 세로로 배치한다.
+        # 모눈: 6개 열을 한 번만 만들고 각 열에 버튼 6개를 세로로 배치한다.
         # 행마다 columns를 새로 만들지 않아 행 사이의 Streamlit 기본 간격을 제거한다.
         st.markdown("""
         <style>
         .st-key-square_grid {
-            width: 240px !important;
-            min-width: 240px !important;
-            max-width: 240px !important;
+            width: 288px !important;
+            min-width: 288px !important;
+            max-width: 288px !important;
             margin: 0 !important;
             padding: 0 !important;
         }
@@ -809,9 +823,9 @@ with tab2:
             flex-wrap: nowrap !important;
             align-items: flex-start !important;
             justify-content: flex-start !important;
-            width: 240px !important;
-            min-width: 240px !important;
-            max-width: 240px !important;
+            width: 288px !important;
+            min-width: 288px !important;
+            max-width: 288px !important;
             gap: 0 !important;
             column-gap: 0 !important;
             margin: 0 !important;
@@ -863,11 +877,11 @@ with tab2:
         """, unsafe_allow_html=True)
 
         with st.container(key="square_grid"):
-            grid_columns = st.columns(5, gap=None)
+            grid_columns = st.columns(6, gap=None)
 
-            for x in range(5):
+            for x in range(6):
                 with grid_columns[x]:
-                    for y in range(5):
+                    for y in range(6):
                         cell = (x, y)
                         selected = cell in st.session_state.make_cells
 
@@ -882,6 +896,7 @@ with tab2:
                                 st.session_state.make_cells.add(cell)
 
                             st.session_state.make_ready = False
+                            st.session_state.show_make_result = False
                             st.rerun()
 
         st.divider()
@@ -897,6 +912,7 @@ with tab2:
             ):
                 st.session_state.make_cells = set()
                 st.session_state.make_ready = False
+                st.session_state.show_make_result = False
                 st.rerun()
 
         with col2:
@@ -917,6 +933,7 @@ with tab2:
 
                 else:
                     st.session_state.make_ready = True
+                    st.session_state.show_make_result = False
                     st.rerun()
 
         # 안내 문구
@@ -956,25 +973,19 @@ with tab2:
 
             cells = sorted(st.session_state.make_cells)
 
-            make_progress = st.slider(
-                "접히는 정도를 조절해 보세요.",
-                min_value=0,
-                max_value=100,
-                value=0,
-                step=5,
-                key="make_fold_slider"
-            )
+            st.caption("아래 슬라이더를 끌어서 접히는 모습을 살펴보세요.")
 
-            # draw_3d 내부에서 3D 도형을 좌우반전하여 표시합니다.
             st.plotly_chart(
-                draw_3d(cells, make_progress / 100, height=560),
+                draw_3d_with_slider(cells, height=580),
                 use_container_width=True,
                 config=PLOT_CONFIG,
                 key="make_3d"
             )
 
+            if st.button("결과 확인하기", key="check_make_result", type="primary"):
+                st.session_state.show_make_result = True
 
-            if make_progress == 100:
+            if st.session_state.show_make_result:
 
                 if is_cube_net(cells):
                     st.success(
