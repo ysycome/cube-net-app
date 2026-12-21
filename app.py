@@ -487,10 +487,10 @@ def mirror_net_horizontal(cells):
 
 
 # =====================================================
-# 10. 3D 접기 시뮬레이션 (드래그 중 실시간 이동)
+# 10. 3D 접기 시뮬레이션 (상단 무숫자 슬라이더 + 확대)
 # =====================================================
 
-def draw_3d_with_slider(cells, height=560):
+def draw_3d_with_slider(cells, height=700):
     cells = sorted(cells)
     steps = list(range(0, 105, 5))  # 0, 5, ..., 100
 
@@ -503,7 +503,6 @@ def draw_3d_with_slider(cells, height=560):
         )
         return fig
 
-    # 모든 프레임의 꼭짓점 범위를 합쳐 카메라 박스를 고정한다.
     all_pts = []
     frame_transforms = {}
     for p in steps:
@@ -523,7 +522,7 @@ def draw_3d_with_slider(cells, height=560):
     maxs = all_pts.max(axis=0)
     scene_center = (mins + maxs) / 2
     span = max(float(np.max(maxs - mins)), 1.0)
-    half_range = span / 2 + 0.8
+    half_range = span / 2 + 0.25
     x_range = [float(scene_center[0] - half_range), float(scene_center[0] + half_range)]
     y_range = [float(scene_center[1] - half_range), float(scene_center[1] + half_range)]
     z_range = [float(scene_center[2] - half_range), float(scene_center[2] + half_range)]
@@ -539,7 +538,6 @@ def draw_3d_with_slider(cells, height=560):
                 center + R @ np.array(v)
                 for v in [[-0.5, -0.5, 0], [0.5, -0.5, 0], [0.5, 0.5, 0], [-0.5, 0.5, 0]]
             ])
-            # 접어보기 3D 결과를 좌우반전한다.
             vertices[:, 0] *= -1
             vertices = vertices[[0, 3, 2, 1]]
 
@@ -578,25 +576,33 @@ def draw_3d_with_slider(cells, height=560):
     fig.update_layout(
         height=height,
         autosize=True,
-        margin=dict(l=8, r=8, t=12, b=8),
+        margin=dict(l=0, r=0, t=4, b=4),
         showlegend=False,
         scene=dict(
+            domain=dict(x=[0.0, 1.0], y=[0.0, 0.88]),
             xaxis=dict(visible=False, range=x_range),
             yaxis=dict(visible=False, range=y_range),
             zaxis=dict(visible=False, range=z_range),
             aspectmode="cube",
             camera=dict(
                 projection=dict(type="orthographic"),
-                eye=dict(x=1.7, y=1.8, z=1.5)
+                eye=dict(x=1.15, y=1.22, z=1.02)
             )
         ),
         sliders=[{
             "active": 0,
-            "pad": {"t": 20, "b": 10},
-            "currentvalue": {"prefix": "접히는 정도: ", "suffix": "%"},
+            "x": 0.02,
+            "y": 1.0,
+            "len": 0.96,
+            "xanchor": "left",
+            "yanchor": "top",
+            "pad": {"t": 0, "b": 0},
+            "ticklen": 0,
+            "showticklabels": False,
+            "currentvalue": {"visible": False},
             "steps": [
                 {
-                    "label": str(p),
+                    "label": "",
                     "method": "animate",
                     "args": [
                         [str(p)],
@@ -624,6 +630,9 @@ if "examples" not in st.session_state:
 
 if "selected_example" not in st.session_state:
     st.session_state.selected_example = None
+
+if "explored_examples" not in st.session_state:
+    st.session_state.explored_examples = set()
 
 if "make_cells" not in st.session_state:
     st.session_state.make_cells = set()
@@ -669,6 +678,7 @@ with tab1:
 
                 index = row * 3 + col_index
                 shape, answer = examples[index]
+                is_explored = index in st.session_state.explored_examples
 
                 with cols[col_index]:
 
@@ -682,11 +692,13 @@ with tab1:
                     )
 
                     if st.button(
-                        "이 전개도 탐구하기",
+                        "탐구완료" if is_explored else "이 전개도 탐구하기",
                         key=f"select_example_{index}",
-                        use_container_width=True
+                        use_container_width=True,
+                        disabled=is_explored
                     ):
                         st.session_state.selected_example = index
+                        st.session_state.explored_examples.add(index)
                         st.session_state.show_explore_result = False
                         st.rerun()
 
@@ -732,10 +744,9 @@ with tab1:
         with right:
 
             st.subheader("② 접어보기")
-            st.caption("아래 슬라이더를 끌어서 접히는 모습을 살펴보세요.")
 
             st.plotly_chart(
-                draw_3d_with_slider(shape, height=580),
+                draw_3d_with_slider(shape, height=700),
                 use_container_width=True,
                 config=PLOT_CONFIG,
                 key=f"explore_3d_{index}"
@@ -795,8 +806,6 @@ with tab2:
             f"현재 선택한 칸: {len(st.session_state.make_cells)} / 6"
         )
 
-        # 모눈: 6개 열을 한 번만 만들고 각 열에 버튼 6개를 세로로 배치한다.
-        # 행마다 columns를 새로 만들지 않아 행 사이의 Streamlit 기본 간격을 제거한다.
         st.markdown("""
         <style>
         .st-key-square_grid {
@@ -901,7 +910,6 @@ with tab2:
 
         st.divider()
 
-        # 전체 지우기 / 접어보기
         col1, col2 = st.columns(2)
 
         with col1:
@@ -936,7 +944,6 @@ with tab2:
                     st.session_state.show_make_result = False
                     st.rerun()
 
-        # 안내 문구
         if len(st.session_state.make_cells) < 6:
 
             st.info("모눈에서 정사각형 6개를 선택해 주세요.")
@@ -973,10 +980,8 @@ with tab2:
 
             cells = sorted(st.session_state.make_cells)
 
-            st.caption("아래 슬라이더를 끌어서 접히는 모습을 살펴보세요.")
-
             st.plotly_chart(
-                draw_3d_with_slider(cells, height=580),
+                draw_3d_with_slider(cells, height=700),
                 use_container_width=True,
                 config=PLOT_CONFIG,
                 key="make_3d"
