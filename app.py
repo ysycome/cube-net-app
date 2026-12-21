@@ -14,8 +14,6 @@ st.set_page_config(
     layout="wide"
 )
 
-st.title("🧊 정육면체 전개도 탐구")
-
 COLORS = [
     "#F4A261", "#70C1B3", "#8E9AE6",
     "#E88DAD", "#E9C46A", "#77AADD"
@@ -480,7 +478,7 @@ def mirror_net_horizontal(cells):
 
 
 # =====================================================
-# 10. 3D 접기 시뮬레이션 (실시간 연동 + 확대)
+# 10. 3D 접기 시뮬레이션 (실시간 연동 + 여백 축소)
 # =====================================================
 
 def draw_3d(cells, progress=0.0, height=700):
@@ -559,7 +557,7 @@ def draw_3d(cells, progress=0.0, height=700):
     maxs = pts.max(axis=0)
     scene_center = (mins + maxs) / 2
     span = max(float(np.max(maxs - mins)), 1.0)
-    half_range = span / 2 + 0.25
+    half_range = span / 2 + 0.05
     x_range = [float(scene_center[0] - half_range), float(scene_center[0] + half_range)]
     y_range = [float(scene_center[1] - half_range), float(scene_center[1] + half_range)]
     z_range = [float(scene_center[2] - half_range), float(scene_center[2] + half_range)]
@@ -576,7 +574,8 @@ def draw_3d(cells, progress=0.0, height=700):
             aspectmode="cube",
             camera=dict(
                 projection=dict(type="orthographic"),
-                eye=dict(x=1.18, y=1.25, z=1.05)
+                center=dict(x=0.0, y=0.0, z=0.12),
+                eye=dict(x=0.95, y=1.02, z=0.72)
             )
         )
     )
@@ -611,8 +610,24 @@ if "show_make_result" not in st.session_state:
 
 
 # =====================================================
-# 12. 탭 구성
+# 12. 최상단 헤더 + 탭 구성
 # =====================================================
+
+header_left, header_right = st.columns([4, 1], vertical_alignment="center")
+
+with header_left:
+    st.title("🧊 정육면체 전개도 탐구")
+
+with header_right:
+    if st.session_state.selected_example is not None:
+        if st.button(
+            "← 전개도 목록으로 돌아가기",
+            key="top_back_to_list",
+            use_container_width=True
+        ):
+            st.session_state.selected_example = None
+            st.session_state.show_explore_result = False
+            st.rerun()
 
 tab1, tab2 = st.tabs([
     "🔍 전개도 탐구하기",
@@ -670,30 +685,16 @@ with tab1:
         index = st.session_state.selected_example
         shape, answer = st.session_state.examples[index]
 
-        # 상단 헤더: 왼쪽 제목, 오른쪽 목록 돌아가기 버튼
-        top_left, top_right = st.columns([3, 1], vertical_alignment="center")
+        st.subheader(f"{index + 1}번 전개도 탐구")
 
-        with top_left:
-            st.subheader(f"{index + 1}번 전개도 탐구")
-
-        with top_right:
-            if st.button(
-                "← 전개도 목록으로 돌아가기",
-                use_container_width=True
-            ):
-                st.session_state.selected_example = None
-                st.session_state.show_explore_result = False
-                st.rerun()
-
-        # 왼쪽: 예상하기 + 접기 슬라이더 / 오른쪽: 전개도 옆에서 바로 접히는 3D 화면
-        left, right = st.columns([1, 1.3], gap="large")
+        left, right = st.columns([1, 1.2], gap="large")
 
         with left:
 
             st.subheader("① 예상하기")
 
             st.plotly_chart(
-                draw_net(shape, height=260),
+                draw_net(shape, height=300),
                 use_container_width=True,
                 config=PLOT_CONFIG,
                 key=f"selected_net_{index}"
@@ -709,7 +710,14 @@ with tab1:
                 horizontal=True
             )
 
-            st.divider()
+            if st.button(
+                "결과 확인하기",
+                key=f"check_explore_{index}",
+                type="primary"
+            ):
+                st.session_state.show_explore_result = True
+
+        with right:
 
             fold_progress = st.slider(
                 "접히는 정도",
@@ -723,15 +731,7 @@ with tab1:
 
             st.subheader("② 접어보기")
 
-            if st.button(
-                "결과 확인하기",
-                key=f"check_explore_{index}",
-                type="primary",
-                use_container_width=True
-            ):
-                st.session_state.show_explore_result = True
-
-        with right:
+            st.markdown("<div style='margin-top:-28px'></div>", unsafe_allow_html=True)
 
             st.plotly_chart(
                 draw_3d(shape, fold_progress / 100, height=700),
@@ -967,6 +967,8 @@ with tab2:
             )
 
             st.subheader("② 접어보기")
+
+            st.markdown("<div style='margin-top:-28px'></div>", unsafe_allow_html=True)
 
             st.plotly_chart(
                 draw_3d(cells, make_progress / 100, height=700),
