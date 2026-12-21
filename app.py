@@ -414,7 +414,7 @@ def prepare_examples():
 
 
 # =====================================================
-# 8. 2D 전개도 그리기
+# 8. 2D 전개도 그리기 (잘림 방지)
 # =====================================================
 
 def draw_net(cells, height=250):
@@ -424,7 +424,7 @@ def draw_net(cells, height=250):
     if not cells:
         fig.update_layout(
             height=height,
-            margin=dict(l=5, r=5, t=5, b=5),
+            margin=dict(l=15, r=15, t=15, b=15),
             xaxis=dict(visible=False),
             yaxis=dict(visible=False)
         )
@@ -445,22 +445,29 @@ def draw_net(cells, height=250):
     xs = [x for x, y in cells]
     ys = [y for x, y in cells]
 
+    min_x, max_x = min(xs), max(xs) + 1
+    min_y, max_y = min(ys), max(ys) + 1
+
+    pad = 0.5
+    cx = (min_x + max_x) / 2
+    cy = (min_y + max_y) / 2
+    half = max(max_x - min_x, max_y - min_y) / 2 + pad
+
     fig.update_layout(
         height=height,
-        margin=dict(l=10, r=10, t=10, b=10),
-
+        margin=dict(l=12, r=12, t=12, b=12),
         xaxis=dict(
             visible=False,
-            range=[min(xs) - 0.3, max(xs) + 1.3],
-            scaleanchor="y"
+            range=[cx - half, cx + half],
+            scaleanchor="y",
+            scaleratio=1,
+            constrain="domain"
         ),
-
         yaxis=dict(
             visible=False,
-            range=[min(ys) - 0.3, max(ys) + 1.3],
-            autorange="reversed"
+            range=[cy + half, cy - half],
+            constrain="domain"
         ),
-
         showlegend=False
     )
 
@@ -478,7 +485,7 @@ def mirror_net_horizontal(cells):
 
 
 # =====================================================
-# 10. 3D 접기 시뮬레이션 (고정 크기 + 시점 유지 + 여백 최소화)
+# 10. 3D 접기 시뮬레이션 (고정 크기 + 시점 유지 + 잘림 방지)
 # =====================================================
 
 @st.cache_data
@@ -508,7 +515,7 @@ def get_fixed_scene_bounds(cells_tuple):
             pts_list.append(vertices)
 
     if not pts_list:
-        half_range = 3.0
+        half_range = 3.2
         return (
             [-half_range, half_range],
             [-half_range, half_range],
@@ -520,7 +527,7 @@ def get_fixed_scene_bounds(cells_tuple):
     maxs = pts.max(axis=0)
     scene_center = (mins + maxs) / 2
     span = max(float(np.max(maxs - mins)), 1.0)
-    half_range = span / 2 + 0.15
+    half_range = span / 2 + 0.45
 
     return (
         [float(scene_center[0] - half_range), float(scene_center[0] + half_range)],
@@ -529,7 +536,7 @@ def get_fixed_scene_bounds(cells_tuple):
     )
 
 
-def draw_3d(cells, progress=0.0, height=700, uirevision="cube_3d_scene"):
+def draw_3d(cells, progress=0.0, height=560, uirevision="cube_3d_scene"):
 
     fig = go.Figure()
     cells = sorted(cells)
@@ -611,8 +618,8 @@ def draw_3d(cells, progress=0.0, height=700, uirevision="cube_3d_scene"):
             aspectmode="cube",
             camera=dict(
                 projection=dict(type="orthographic"),
-                center=dict(x=0.0, y=0.0, z=0.22),
-                eye=dict(x=0.95, y=1.02, z=0.72)
+                center=dict(x=0.0, y=0.0, z=0.0),
+                eye=dict(x=1.2, y=1.25, z=0.85)
             )
         )
     )
@@ -647,8 +654,9 @@ if "show_make_result" not in st.session_state:
 
 st.markdown("""
 <style>
-[data-testid="stPlotlyChart"] {
-    margin-top: -48px !important;
+.st-key-explore_3d_box [data-testid="stPlotlyChart"],
+.st-key-make_3d_box [data-testid="stPlotlyChart"] {
+    margin-top: 0px !important;
 }
 </style>
 """, unsafe_allow_html=True)
@@ -715,7 +723,7 @@ with tab1:
                     )
 
                     if st.button(
-                        "탐구완료" if is_explored else "이 전개도 탐구하기",
+                        "탐구완료" if is_explored else "탐구하기",
                         key=f"select_example_{index}",
                         use_container_width=True,
                         disabled=is_explored
@@ -776,17 +784,18 @@ with tab1:
                 key=f"explore_fold_slider_{index}"
             )
 
-            st.plotly_chart(
-                draw_3d(
-                    shape,
-                    fold_progress / 100,
-                    height=700,
-                    uirevision=f"explore_scene_{index}"
-                ),
-                use_container_width=True,
-                config=PLOT_CONFIG,
-                key=f"explore_3d_{index}"
-            )
+            with st.container(key="explore_3d_box"):
+                st.plotly_chart(
+                    draw_3d(
+                        shape,
+                        fold_progress / 100,
+                        height=560,
+                        uirevision=f"explore_scene_{index}"
+                    ),
+                    use_container_width=True,
+                    config=PLOT_CONFIG,
+                    key=f"explore_3d_{index}"
+                )
 
         if st.session_state.show_explore_result:
 
@@ -1015,17 +1024,18 @@ with tab2:
                 key="make_fold_slider"
             )
 
-            st.plotly_chart(
-                draw_3d(
-                    cells,
-                    make_progress / 100,
-                    height=700,
-                    uirevision="make_scene"
-                ),
-                use_container_width=True,
-                config=PLOT_CONFIG,
-                key="make_3d"
-            )
+            with st.container(key="make_3d_box"):
+                st.plotly_chart(
+                    draw_3d(
+                        cells,
+                        make_progress / 100,
+                        height=560,
+                        uirevision="make_scene"
+                    ),
+                    use_container_width=True,
+                    config=PLOT_CONFIG,
+                    key="make_3d"
+                )
 
             if st.button(
                 "결과 확인하기",
