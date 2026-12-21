@@ -485,11 +485,11 @@ def mirror_net_horizontal(cells):
 
 
 # =====================================================
-# 10. 3D 접기 시뮬레이션 (고정 크기 + 시점 유지 + 잘림 방지)
+# 10. 3D 접기 시뮬레이션 (고정 크기 + 시점 유지 + 상단 여백 축소)
 # =====================================================
 
 @st.cache_data
-def get_fixed_scene_bounds(cells_tuple):
+def get_fixed_scene_bounds(cells_tuple, pad_offset=0.12):
     cells = list(cells_tuple)
     local_vertices = [
         [-0.5, -0.5, 0],
@@ -515,7 +515,7 @@ def get_fixed_scene_bounds(cells_tuple):
             pts_list.append(vertices)
 
     if not pts_list:
-        half_range = 3.2
+        half_range = 2.4
         return (
             [-half_range, half_range],
             [-half_range, half_range],
@@ -527,7 +527,7 @@ def get_fixed_scene_bounds(cells_tuple):
     maxs = pts.max(axis=0)
     scene_center = (mins + maxs) / 2
     span = max(float(np.max(maxs - mins)), 1.0)
-    half_range = span / 2 + 0.45
+    half_range = span / 2 + pad_offset
 
     return (
         [float(scene_center[0] - half_range), float(scene_center[0] + half_range)],
@@ -602,7 +602,7 @@ def draw_3d(cells, progress=0.0, height=560, uirevision="cube_3d_scene"):
             showlegend=False
         ))
 
-    x_range, y_range, z_range = get_fixed_scene_bounds(tuple(cells))
+    x_range, y_range, z_range = get_fixed_scene_bounds(tuple(cells), pad_offset=0.12)
 
     fig.update_layout(
         height=height,
@@ -619,7 +619,7 @@ def draw_3d(cells, progress=0.0, height=560, uirevision="cube_3d_scene"):
             camera=dict(
                 projection=dict(type="orthographic"),
                 center=dict(x=0.0, y=0.0, z=0.0),
-                eye=dict(x=1.2, y=1.25, z=0.85)
+                eye=dict(x=1.02, y=1.08, z=0.48)
             )
         )
     )
